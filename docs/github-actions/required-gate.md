@@ -200,10 +200,62 @@ unique job ID, and when you rename one, update every `needs` entry and
 expression that refers to it. Keep each gate's existing `name` to keep today's
 required check names.
 
+A moved job keeps its own keys but leaves its old workflow's top-level keys
+behind. Carry over what each job relied on:
+
+- **Permissions.** The entry workflow's top-level `permissions: {}` applies to
+  every job that sets no `permissions` of its own. Give each moved job a
+  job-level `permissions` block with only the scopes its steps need, and no
+  more than its old workflow granted it. Runs triggered by Dependabot pull
+  requests get a read-only `GITHUB_TOKEN` unless `permissions` raises it, so a
+  write scope in this block also reaches those runs, which can run code from
+  the updated dependencies. Grant a write scope only where that is acceptable.
+  Jobs need not match.
+  [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions),
+  [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)
+- **`env` and `defaults`.** Copy the old workflow's top-level `env` and
+  `defaults.run` into each moved job's `env` and `defaults.run`. Otherwise the
+  job gets the entry workflow's top-level values, if any.
+  [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idenv)
+- **Concurrency.** The old workflow's top-level `concurrency` does not move.
+  Moved jobs see the entry workflow's name in `github.workflow`. Re-key any
+  job-level concurrency group or other expression that uses it, or jobs from
+  different old workflows can share a group and wait on or cancel each other.
+  [GitHub Actions contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context),
+  [Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+- **Events.** A moved job runs on the entry workflow's events, without its old
+  workflow's triggers and filters. Move any condition those filters supplied
+  into the job's steps, as in step 2 of [Wire the gate](#wire-the-gate), and
+  make any check of `github.event_name`, `github.base_ref`, or the event
+  payload work for both `pull_request` and `merge_group`. If the old workflow
+  did not run on `pull_request`, note that on a pull request from a fork the
+  job gets no secrets and a read-only `GITHUB_TOKEN`, and on one that
+  Dependabot opened it gets only Dependabot secrets. Secrets need no passing:
+  jobs in the entry workflow read the `secrets` context directly.
+  [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
+  [GitHub Actions contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#secrets-context)
+
+These items cover what a job can inherit from its old workflow's top-level
+keys. They are not every effect of sharing one run: for example, moved jobs
+that upload artifacts under the same name now upload into the same run.
+Before switching the required checks, compare each moved job's last run in
+its old workflow with its run in the entry workflow on each kind of event it
+will now see: a pull request from this repository, a merge group, and a
+Dependabot pull request if Dependabot opens them. The same steps should run,
+skip, and succeed.
+
 ```yaml
 jobs:
+  ci-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Grant only the scopes this job's steps need.
+    steps:
+      - run: exit 1 # Replace this job with a moved job the CI gate needs.
   ci:
     name: CI gate
+    needs: [ci-build]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - run: exit 1 # Replace this job with the moved CI gate job.

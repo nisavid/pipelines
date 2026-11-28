@@ -169,7 +169,7 @@ secrets it uses with `secrets: inherit` or by name. Require only the entry
 workflow's `All gates` check from GitHub Actions for the gates it covers.
 A called workflow sees its caller's name in `github.workflow`; re-key any
 concurrency group in a called workflow that uses it, or the called workflows
-can cancel each other.
+can cancel each other or the entry workflow's run.
 [Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow)
 
 ```yaml
@@ -193,8 +193,9 @@ GitHub actually reports before relying on a called job's check name.
 
 **Inline the gates.** Move each existing gate job whole, keeping its `needs`
 and `if: ${{ always() }}`, and move the jobs it needs. Give every moved job a
-unique job ID. Keep each gate's existing `name` to keep today's required
-check names.
+unique job ID, and when you rename one, update every `needs` entry and
+expression that refers to it. Keep each gate's existing `name` to keep today's
+required check names.
 
 ```yaml
 jobs:
@@ -213,5 +214,5 @@ jobs:
 If you plan to replace the old required check names, wait for the new
 `All gates` check to report successfully before switching the rule. Until then,
 keep the old checks reporting, or pull requests wait on a required check that
-never arrives. Remove every other comment job, old or new, when enabling the
-entry workflow's comment job.
+never arrives. Remove every other gate-passed comment job, old or new, when
+enabling the entry workflow's comment job.

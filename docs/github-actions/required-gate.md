@@ -128,11 +128,11 @@ Set `GATE_PASSED_MODE` in the comment job:
 
 - `per-head` (default) gives each reported head SHA its own comment. Choose it
   when something waiting on the pull request needs a fresh comment for each
-  green head.
+  green head. A head that is no longer current when the job checks gets none.
 - `sticky` creates or updates a comment for the gate that records the passing
-  head's SHA. Choose it to keep the result in one place. Later heads
-  edit this comment and add no new one, so use `per-head` if something waiting
-  on the pull request needs a new comment for each green head.
+  head's SHA. Choose it to keep the result in one place. Later heads edit
+  this comment and add no new one, so use `per-head` if something waiting on
+  the pull request needs a new comment for each green head.
 
 In both modes, the job reads the pull request's current head before writing a
 comment. The step fails if it cannot read the head and skips the write if the

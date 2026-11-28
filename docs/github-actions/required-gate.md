@@ -116,11 +116,14 @@ post and sets `continue-on-error: true`. If only the comment job fails, the pull
 request shows a failed advisory check. The workflow run still succeeds, and
 the gate's check stays successful.
 
-The comment means every gate in this run passed at the stated head. App checks
-and gates that cannot join this run, such as one on `pull_request_target`, are
-outside its scope. Other required checks can still be pending or failing.
-Anyone the comment wakes still needs to read the pull request's checks before
-acting.
+The comment means only that every gate in this run passed at the stated
+head. It does not mean the pull request can merge. Whether the pull request
+can merge depends on the repository's merge rules, which GitHub enforces.
+App checks, such as those from DCO or CodeRabbit, and gates that cannot join
+the run, such as one on `pull_request_target`, are outside the comment's
+scope. Other required checks can still be pending or failing. Anyone the
+comment wakes still needs to read the pull request's checks before acting,
+including any required checks from either group before merging.
 
 The job skips merge-queue runs, pull requests from forks, and pull requests
 that Dependabot opened or whose run Dependabot started.

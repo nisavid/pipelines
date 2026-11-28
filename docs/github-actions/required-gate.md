@@ -103,12 +103,18 @@ the workflow run.
 ## Opt in to a gate-passed comment
 
 Copy `jobs.gate-passed` from the [reference workflow](required-gate.yml) into
-the workflow with the final gate. The gate still ends the workflow's required
-work. The comment job runs after that gate succeeds. Keep the comment job out
-of the gate's `needs` and out of the branch's required checks. The comment job
-uses `pull-requests: write` to post and sets `continue-on-error: true`. If only
-the comment job fails, the pull request shows a failed advisory check. The
-workflow run still succeeds, and the gate's check stays successful.
+one workflow only: the one whose final gate needs every gate. If your gates
+run in separate workflows, first put them in one entry workflow (see
+[Put multiple gates in one entry workflow](#put-multiple-gates-in-one-entry-workflow)).
+Remove every other copy, including any in a called workflow: each copy posts
+the head's only comment once its own gate passes and suppresses the rest.
+
+The gate still ends the workflow's required work. The comment job runs after
+that gate succeeds. Keep the comment job out of the gate's `needs` and out of
+the branch's required checks. The comment job uses `pull-requests: write` to
+post and sets `continue-on-error: true`. If only the comment job fails, the pull
+request shows a failed advisory check. The workflow run still succeeds, and
+the gate's check stays successful.
 
 The comment means every gate in this run passed at the stated head. App checks
 and gates that cannot join this run, such as one on `pull_request_target`, are
@@ -158,15 +164,24 @@ and keep `jobs.gate-passed` after `required`. List every gate in the final gate'
 
 **Call reusable workflows.** Give each called workflow a `workflow_call`
 trigger and a gate that fails when any of its required work fails or skips.
-Grant each calling job the permissions its workflow needs. Require only the
-entry workflow's `All gates` check from GitHub Actions for the gates it covers.
+Grant each calling job the permissions its workflow needs, and pass any
+secrets it uses with `secrets: inherit` or by name. Require only the entry
+workflow's `All gates` check from GitHub Actions for the gates it covers.
+A called workflow sees its caller's name in `github.workflow`; re-key any
+concurrency group in a called workflow that uses it, or the called workflows
+can cancel each other.
+[Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow)
 
 ```yaml
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read # Grant what ci.yml's jobs request.
   docs:
     uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read # Grant what docs.yml's jobs request.
 ```
 
 GitHub documents `name` as the job's display name but does not specify the
@@ -176,9 +191,10 @@ GitHub actually reports before relying on a called job's check name.
 [Reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows),
 [List check runs](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference)
 
-**Inline the gates.** Move the existing gate jobs and their dependencies into
-the entry file. Keep their existing `name` values to keep today's required
-check names. Replace the example steps below with the existing gate steps.
+**Inline the gates.** Move each existing gate job whole, keeping its `needs`
+and `if: ${{ always() }}`, and move the jobs it needs. Give every moved job a
+unique job ID. Keep each gate's existing `name` to keep today's required
+check names.
 
 ```yaml
 jobs:
@@ -186,16 +202,16 @@ jobs:
     name: CI gate
     runs-on: ubuntu-latest
     steps:
-      - run: exit 1 # Replace with the CI gate steps.
+      - run: exit 1 # Replace this job with the moved CI gate job.
   docs:
     name: Docs gate
     runs-on: ubuntu-latest
     steps:
-      - run: exit 1 # Replace with the docs gate steps.
+      - run: exit 1 # Replace this job with the moved Docs gate job.
 ```
 
-If you plan to replace the old required check names, wait for the new aggregate
-to report successfully before switching the rule. Keep the old checks
-reporting through the transition if the migration would otherwise stop them.
-Remove the old per-gate comment jobs when enabling the entry workflow's
-comment job.
+If you plan to replace the old required check names, wait for the new
+`All gates` check to report successfully before switching the rule. Until then,
+keep the old checks reporting, or pull requests wait on a required check that
+never arrives. Remove every other comment job, old or new, when enabling the
+entry workflow's comment job.

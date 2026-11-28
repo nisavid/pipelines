@@ -126,19 +126,22 @@ The job posts with `GITHUB_TOKEN`, so its comments start no workflow runs.
 
 Set `GATE_PASSED_MODE` in the comment job:
 
-- `per-head` (default) posts a new comment for each head that passes. Choose it
+- `per-head` (default) gives each reported head SHA its own comment. Choose it
   when something waiting on the pull request needs a fresh comment for each
   green head.
-- `sticky` creates a comment for the gate and updates it with the SHA of each
-  new head that passes. Choose it to keep the result in one place. Later heads
+- `sticky` creates or updates a comment for the gate that records the passing
+  head's SHA. Choose it to keep the result in one place. Later heads
   edit this comment and add no new one, so use `per-head` if something waiting
-  on the pull request needs a new comment for each green head. Before writing,
-  the job reads the pull request's current head and skips the write unless the
-  read returns the run's head SHA. If the head changes between the read and
-  the write, runs for different heads can still create two comments or update
-  the same comment out of order.
-  The job's concurrency group covers one workflow, pull request, and head.
-  [Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  on the pull request needs a new comment for each green head.
+
+In both modes, the job reads the pull request's current head before writing a
+comment. The step fails if it cannot read the head and skips the write if the
+SHA differs from the run's head. If the head changes between the read and the
+write, the job can still write a comment for an older head. In `sticky` mode,
+runs for different heads can still create two comments or update the same
+comment out of order. The job's concurrency group covers one workflow, pull
+request, and head.
+[Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
 The job writes at most one per-head comment for each head SHA. A base change
 leaves the head SHA unchanged, and a force-push can restore an earlier head.

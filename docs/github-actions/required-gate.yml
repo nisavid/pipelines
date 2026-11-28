@@ -109,16 +109,14 @@ jobs:
                   ($body == per_head_body($sha) or $body == per_head_body($sha) + "\n" + $sticky_marker) and
                   ($lines[2] == $marker or $lines[3] == $marker))) // empty
             ')
-          if [[ "$GATE_PASSED_MODE" == sticky ]]; then
-            current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha // empty')
-            if [[ -z "$current_head" ]]; then
-              printf 'Could not read the current pull request head.\n' >&2
-              exit 1
-            fi
-            if [[ "$current_head" != "$PR_HEAD_SHA" ]]; then
-              printf 'Skipping sticky comment for %s. Pull request head is %s.\n' "$PR_HEAD_SHA" "$current_head"
-              exit 0
-            fi
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha // empty')
+          if [[ -z "$current_head" ]]; then
+            printf 'Could not read the current pull request head.\n' >&2
+            exit 1
+          fi
+          if [[ "$current_head" != "$PR_HEAD_SHA" ]]; then
+            printf 'Skipping %s comment for %s. Pull request head is %s.\n' "$GATE_PASSED_MODE" "$PR_HEAD_SHA" "$current_head"
+            exit 0
           fi
 
           if [[ -z "$existing" ]]; then

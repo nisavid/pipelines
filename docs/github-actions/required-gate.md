@@ -103,55 +103,156 @@ the workflow run.
 ## Opt in to a gate-passed comment
 
 Copy `jobs.gate-passed` from the [reference workflow](required-gate.yml) into
-your workflow. Match `GATE_NAME` to the gate's name. The gate still ends the
-workflow's required work. Keep the comment job out of the gate's `needs` and
-out of the branch's required checks. If only the comment job fails, the pull
+one workflow only: the one whose final gate needs every gate. If your gates
+run in separate workflows, first put them in one entry workflow (see
+[Put multiple gates in one entry workflow](#put-multiple-gates-in-one-entry-workflow)).
+Remove every other copy, including any in a called workflow: each copy posts
+the head's only comment once its own gate passes and suppresses the rest.
+
+The gate still ends the workflow's required work. The comment job runs after
+that gate succeeds. Keep the comment job out of the gate's `needs` and out of
+the branch's required checks. The comment job uses `pull-requests: write` to
+post and sets `continue-on-error: true`. If only the comment job fails, the pull
 request shows a failed advisory check. The workflow run still succeeds, and
-the gate's check stays successful. The comment reports one gate's result.
-Other required checks can still be pending or failing. Anyone the comment
-wakes still needs to read the pull request's checks before acting.
+the gate's check stays successful.
+
+The comment means only that every gate in this run passed at the stated
+head. It does not mean the pull request can merge. Whether the pull request
+can merge depends on the repository's merge rules, which GitHub enforces.
+App checks, such as those from DCO or CodeRabbit, and gates that cannot join
+the run, such as one on `pull_request_target`, are outside the comment's
+scope. Other required checks can still be pending or failing. Anyone the
+comment wakes still needs to read the pull request's checks before acting,
+including any required checks from either group before merging.
 
 The job skips merge-queue runs, pull requests from forks, and pull requests
 that Dependabot opened or whose run Dependabot started.
 
 A new comment triggers notifications. Who receives them depends on
 subscriptions. For example, the pull request's author can receive a
-notification. Add this job only where something waits on the repository's
-pull requests.
+notification. Add this job only where something waiting on a pull request
+needs a fresh comment for each green head.
 [Create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment),
 [About notifications](https://docs.github.com/en/subscriptions-and-notifications/concepts/about-notifications)
 
 The job posts with `GITHUB_TOKEN`, so its comments start no workflow runs.
 [Triggering a workflow from a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
 
-Set `GATE_PASSED_MODE` in the comment job:
-
-- `per-head` (default) gives each reported head SHA its own comment. Choose it
-  when something waiting on the pull request needs a fresh comment for each
-  green head. A head that is no longer current when the job checks gets none.
-- `sticky` creates or updates a comment for the gate that records the passing
-  head's SHA. Choose it to keep the result in one place. Later heads edit
-  this comment and add no new one, so use `per-head` if something waiting on
-  the pull request needs a new comment for each green head.
-
-In both modes, the job reads the pull request's current head before writing a
-comment. The step fails if it cannot read the head and skips the write if the
-SHA differs from the run's head. If the head changes between the read and the
-write, the job can still write a comment for an older head. In `sticky` mode,
-runs for different heads can still create two comments or update the same
-comment out of order. The job's concurrency group covers one workflow, pull
-request, and head.
+The job posts at most once per pull request head. Its concurrency group
+serializes comment jobs for that pull request and head across the repository
+without cancelling the job in progress. An existing bot comment with either
+the current marker or a legacy per-gate marker for that head suppresses a new
+comment. A base change leaves the head SHA unchanged, and a force-push can
+restore an earlier head. Sticky mode was removed.
 [Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
-The job writes at most one per-head comment for each head SHA. A base change
-leaves the head SHA unchanged, and a force-push can restore an earlier head.
-In `per-head` mode, the job skips posting if it already has a comment for
-that head. Switching to `sticky` can add a comment on the same head because
-that mode creates its own comment if none exists. It updates an existing
-sticky comment only when the comment records a different head.
+The job reads the pull request's current head before writing. The step fails
+if it cannot read the head and skips the write if the SHA differs from the
+run's head. If the head changes between the read and the write, the job can
+still write a comment for an older head.
 
 Keep the comment job on `pull_request` with the same-repository check.
 `pull_request_target` would run with the base repository's token on other
 people's pull requests.
 [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target),
 [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)
+
+### Put multiple gates in one entry workflow
+
+Start with the [reference workflow](required-gate.yml) as the `pull_request`
+entry point. In both forms below, replace `build` and `test` with the jobs shown,
+set `jobs.required.name` to `All gates` and `jobs.required.needs` to `[ci, docs]`,
+and keep `jobs.gate-passed` after `required`. List every gate in the final gate's
+`needs`.
+
+**Call reusable workflows.** Give each called workflow a `workflow_call`
+trigger and a gate that fails when any of its required work fails or skips.
+Grant each calling job the permissions its workflow needs, and pass any
+secrets it uses with `secrets: inherit` or by name. Require only the entry
+workflow's `All gates` check from GitHub Actions for the gates it covers.
+A called workflow sees its caller's name in `github.workflow`; re-key any
+concurrency group in a called workflow that uses it, or the called workflows
+can cancel each other or the entry workflow's run.
+[Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow)
+
+```yaml
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read # Grant what ci.yml's jobs request.
+  docs:
+    uses: ./.github/workflows/docs.yml
+    permissions:
+      contents: read # Grant what docs.yml's jobs request.
+```
+
+GitHub documents `name` as the job's display name but does not specify the
+reported check name for a job inside a reusable workflow. Verify the names
+GitHub actually reports before relying on a called job's check name.
+[Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idname),
+[Reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows),
+[List check runs](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference)
+
+**Inline the gates.** Move each existing gate job whole, keeping its `needs`
+and `if: ${{ always() }}`, and move the jobs it needs. Give every moved job a
+unique job ID, and when you rename one, update every `needs` entry and
+expression that refers to it. Keep each gate's existing `name` to keep today's
+required check names.
+
+Moving a job into the entry workflow drops anything its old workflow set at
+the top level: `permissions`, `env`, `defaults`, and `concurrency`. For each
+moved job, compare its effective settings before and after, and give it at job
+level whatever it relied on, keeping any value the job sets itself. Runs
+triggered by Dependabot pull requests get a read-only `GITHUB_TOKEN` unless
+`permissions` raises it, so a write scope at job level also reaches those
+runs, which can run code from the updated dependencies. Grant one only where
+that is acceptable. A job-level `concurrency` group applies to every job and
+workflow in the repository that uses the same group, and it serializes jobs,
+not runs: moved jobs that share one group wait on or cancel each other, and
+jobs in separate groups can overlap jobs of another run. Choose groups for
+what the old workflow-level group protected, and re-key any group built from
+`github.workflow`, which now names the entry workflow.
+[Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions),
+[GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token),
+[Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+
+A moved job also runs on the entry workflow's events, without its old
+triggers and filters. Put any condition those filters supplied in its steps,
+as in step 2 of [Wire the gate](#wire-the-gate), and make it work on
+`merge_group`, where `github.base_ref` is not available.
+[GitHub Actions contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context)
+
+Before switching the required checks, compare each moved job's last run in
+its old workflow with its run in the entry workflow on each kind of event it
+will now see: a pull request from this repository, a merge group, and a
+Dependabot pull request if Dependabot opens them. The same steps should run,
+skip, and succeed.
+
+```yaml
+jobs:
+  ci-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Grant only the scopes this job's steps need.
+    steps:
+      - run: exit 1 # Replace this job with a moved job the CI gate needs.
+  ci:
+    name: CI gate
+    needs: [ci-build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1 # Replace this job with the moved CI gate job.
+  docs:
+    name: Docs gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1 # Replace this job with the moved Docs gate job.
+```
+
+If you plan to replace the old required check names, wait for the new
+`All gates` check to report successfully before switching the rule. Until then,
+keep the old checks reporting, or pull requests wait on a required check that
+never arrives. Remove every other gate-passed comment job, old or new, when
+enabling the entry workflow's comment job.

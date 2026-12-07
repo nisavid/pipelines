@@ -48,36 +48,35 @@ is `success`. The example uses `build` and `test` as placeholders. Copy
   Whether it always does has not been established. After every base change,
   check the gate run whose result the pull request shows for the required
   check. GitHub documents the run's `GITHUB_SHA` as the last merge commit on
-  the pull request's merge branch. A job in the same run can show which base
-  that commit was made from. Run the job only on `pull_request` events
-  (`if: github.event_name == 'pull_request'`), check out with
-  `fetch-depth: 2`, set `BASE_REF` to
-  `${{ github.event.pull_request.base.ref }}` and `BASE_SHA` to
-  `${{ github.event.pull_request.base.sha }}` in the step's `env`, print
-  `BASE_REF`, and run `test "$(git rev-parse "$GITHUB_SHA^1")" = "$BASE_SHA"`.
-  Count the run as not checked against the pull request's current base if the
-  printed `BASE_REF` is not that base, if the comparison failed, or if the run
-  has no such job. Both conditions are needed: in each trial below, the run
-  that started before the base change would have passed the comparison,
-  although its event named the old base. Meeting both conditions is not proof
-  that the run tested the current base, and no run after a base change that
-  met both was observed. This rests on observation, not on GitHub's
-  documentation: the Workflow events and Pull request webhook pages cited
-  here do not say what `pull_request.base.sha` holds. In four
-  test-repository trials, the first parent matched `pull_request.base.sha` in
-  each run before the base change. In each `edited` run that a base change
-  started, `pull_request.base.ref` named the new base, `pull_request.base.sha`
-  was the new base's tip, and the first parent was the old base's tip. No run
-  after a base branch advanced was observed. Keep the job out of the gate,
-  which stays short and self-contained, and out of the gate's `needs`: a
-  needed job that is skipped, as this one is on a merge group, fails the
-  gate. Grant the job what its checkout needs: `actions/checkout` recommends
-  `contents: read`. The observed runs that tested the old base also ran the
-  old base's version of the workflow, so such a run has the comparison only
-  if that version already has the job. Title and description edits also emit
-  `edited` and run the workflow. Keep the required jobs and gate eligible on
-  those edits. Skipping a needed job fails the gate, and skipping the gate
-  itself can satisfy the required check.
+  the pull request's merge branch. A job in the same run can compare that
+  commit's first parent with the base the run's event names. Run the job only
+  on `pull_request` events (`if: github.event_name == 'pull_request'`), check
+  out with `fetch-depth: 2`, and in a step with `shell: bash`, set `BASE_REF`
+  to `${{ github.event.pull_request.base.ref }}` and `BASE_SHA` to
+  `${{ github.event.pull_request.base.sha }}` in its `env`, print `BASE_REF`,
+  and run `test "$(git rev-parse "$GITHUB_SHA^1")" = "$BASE_SHA"`. Count the
+  run as not checked against the pull request's current base unless that job
+  succeeded and printed that base as `BASE_REF`. Both are needed: in each
+  trial below, the run that started before the base change would have passed
+  the comparison, although its event named the old base. Meeting both is not
+  proof that the run tested the current base, and no run after a base change
+  that met both was observed. This rests on observation, not on GitHub's
+  documentation: the guide relies on no documented meaning of
+  `pull_request.base.sha`. In four test-repository trials, the first parent
+  matched `pull_request.base.sha` in each run before the base change. In
+  those trials' `edited` runs, `pull_request.base.ref` named the new base,
+  `pull_request.base.sha` was the new base's tip, and the first parent was
+  the old base's tip. No run after a base branch advanced was observed. Keep
+  the job out of the gate, which stays short and self-contained, and out of
+  the gate's `needs`: a needed job that is skipped, as this one is on a merge
+  group, fails the gate. Grant the job what its checkout needs:
+  `actions/checkout` recommends `contents: read`. The observed runs that
+  tested the old base also ran the old base's version of the workflow, so
+  such a run has the comparison only if that version already has the job.
+  Title and description edits also emit `edited` and run the workflow. Keep
+  the required jobs and gate eligible on those edits. Skipping a needed job
+  fails the gate, and skipping the gate itself can satisfy the required
+  check.
   [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
   [Pull request webhook](https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request),
   [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks),
@@ -199,8 +198,8 @@ the other's marker: the earlier job looks only for its own markers, such as
 `<!-- gate-passed:<gate name>:<sha> -->`. A run that still uses the earlier
 job can therefore post a second comment on a head the new job has already
 commented on. After the upgrade merges, the runs known to still use the
-earlier job include any gated run on another open pull request that is still
-queued or in progress, and any re-run of a run that started before the merge.
+earlier job include any gated run on another open pull request that has not
+completed, and any re-run of a run that started before the merge.
 A re-run uses the original run's `GITHUB_SHA`, so it runs the workflow from the
 test merge commit it first ran on.
 [Re-running workflows and jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
@@ -208,7 +207,7 @@ test merge commit it first ran on.
 To keep those runs from posting a second comment:
 
 - Merge the upgrade only when no other open pull request has a gated run
-  queued or in progress.
+  that has not completed.
 - After the merge, do not re-run gated runs that started before the upgrade
   merged.
 

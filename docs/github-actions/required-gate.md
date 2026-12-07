@@ -41,17 +41,35 @@ is `success`. The example uses `build` and `test` as placeholders. Copy
 ## Run it for every change that can merge
 
 - Subscribe to `pull_request` activities `opened`, `synchronize`, `reopened`,
-  and `edited`. Changing the base branch emits `edited`, which runs the gate
-  against the new test merge commit. Title and description edits also emit
-  `edited` and run the workflow. Keep the required jobs and gate eligible on
-  those edits. Skipping a needed job fails the gate, and skipping the gate
-  itself can satisfy the required check. If you use `cancel-in-progress: true`
-  in a concurrency group shared by all runs for a pull request, verify after
-  an edit that the replacement gate run finished against the intended base.
+  and `edited`. Changing the base branch emits `edited` and runs the workflow,
+  but do not assume that run tests the new base. In each of five base changes
+  observed in test repositories, the `edited` run used the test merge commit
+  from before the change and ran the old base's version of the workflow. That
+  has not been shown to happen every time. After every base change, check
+  that the latest gate run finished and tested the new base. GitHub documents
+  the run's `GITHUB_SHA` as the last merge commit on the pull request's merge
+  branch. Its first parent should be the new base branch's tip, which a step
+  can print with `git rev-parse HEAD^1` after a checkout with
+  `fetch-depth: 2`. In four of those runs, `GITHUB_BASE_REF` and the event's
+  `pull_request.base` already named the new base, so they do not show which
+  base a run tested. A run whose first parent is the old base's tip says
+  nothing about the merge with the new base. Title and description edits also
+  emit `edited` and run the workflow. Keep the required jobs and gate eligible
+  on those edits. Skipping a needed job fails the gate, and skipping the gate
+  itself can satisfy the required check.
   [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
   [Pull request webhook](https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request),
-  [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks),
-  [Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks)
+
+  Keep `edited` in the list all the same. GitHub reports a base change as
+  `edited`, so without that activity a base change starts no gate run, and
+  there is no run to check. The cost is a repeated run on every title or
+  description edit. [#63](https://github.com/nisavid/pipelines/issues/63)
+  looked for a variant that skips those edits and found none better than
+  repeating the run: one leaves a skipped gate under the required name, which
+  GitHub accepts, and the other leaves a failed check under another name on
+  every edit. If an app's description edits cause the repeated runs, see the
+  next bullet.
 - Like a person's edit, a title or description edit by a GitHub App or other
   automation emits `edited`. The event starts another workflow run unless the
   edit uses `GITHUB_TOKEN`. If an app writes summaries into the description,
@@ -151,6 +169,37 @@ if it cannot read the head and skips the write if the SHA differs from the
 run's head. If the head changes between the read and the write, the job can
 still write a comment for an older head.
 
+If the repository already runs the earlier per-gate `gate-passed` job, the
+two jobs do not see each other during an upgrade. The earlier job's
+concurrency group includes `github.workflow_ref` and the new job's does not,
+so GitHub does not serialize the two for the same head. Only the new job reads
+the other's marker: the earlier job looks only for its own markers, such as
+`<!-- gate-passed:<gate name>:<sha> -->`. A run that still uses the earlier
+job can therefore post a second comment on a head the new job has already
+commented on. After the upgrade merges, the runs known to still use the
+earlier job are any gated run on another open pull request that is still
+queued or in progress, and any re-run of a run that started before the merge.
+A re-run uses the original run's `GITHUB_SHA`, so it runs the workflow from the
+test merge commit it first ran on.
+[Re-running workflows and jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+To keep those runs from posting a second comment:
+
+- Merge the upgrade only when no other open pull request has a gated run
+  queued or in progress.
+- After the merge, do not re-run gated runs that started before the upgrade
+  merged.
+
+These two conditions may not cover every case. It is unsettled whether a new
+run that starts after the merge on another open pull request, for example on
+an `edited` event, can still use the earlier workflow because that pull
+request's test merge commit has not been updated for the advanced base. That
+has not been observed. The base-change runs described under
+[Run it for every change that can merge](#run-it-for-every-change-that-can-merge)
+used a test merge commit that had not been updated, which is related but does
+not settle this case. The second-comment hazard itself is read from the two
+versions of the workflow, not observed on a hosted run.
+
 Keep the comment job on `pull_request` with the same-repository check.
 `pull_request_target` would run with the base repository's token on other
 people's pull requests.
@@ -217,6 +266,41 @@ what the old workflow-level group protected, and re-key any group built from
 [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token),
 [Workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
+Job-level groups with `cancel-in-progress` can also split two runs on one
+head. This caution is reasoned from the configuration and has not been
+observed. Two runs queued close together on one head, for example after a base
+change or another `edited` event, can each win different groups. If each run
+has a job cancelled that its final gate depends on, directly or through
+another gate, neither final gate should pass, because a gate fails on
+`cancelled`.
+An older run's final gate can pass only if none of the jobs it depends on was
+cancelled, which might happen if that run won every group the two runs
+contested. Whether its pass and its gate-passed comment can then be the latest
+result for the required check is open. Separately, if an individual gate is
+itself a required check, the older run might pass that gate while its final
+gate fails. Which of two results with the same name on one head a required
+check uses, and how it treats the results of a cancelled run, has not been
+established here.
+
+A review of this layout recommended one workflow-level group in place of the
+job-level groups on the other jobs, keyed on the workflow, event name, and ref
+(for example
+`${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}`), with
+`cancel-in-progress: true`, while the `gate-passed` job keeps its own group.
+This layout is unverified. GitHub processes runs in a group in the order each
+started waiting on the group, not the order in which the workflows were
+dispatched, and says that ordering is not guaranteed, so the run from the
+newer event is not promised to be the one that survives. When a run is
+cancelled, a running job whose `if` still evaluates to true, such as the
+gates' `always()`, is not cancelled, so do not assume that cancelling a run
+stops its gate from reporting; as step 3 of [Wire the gate](#wire-the-gate)
+says, cancelling the entire run can also keep a gate from reaching its shell
+step. The layout does not show which base a run tested, so the base check in
+[Run it for every change that can merge](#run-it-for-every-change-that-can-merge)
+still applies.
+[Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency),
+[Workflow cancellation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation)
+
 A moved job also runs on the entry workflow's events, without its old
 triggers and filters. Put any condition those filters supplied in its steps,
 as in step 2 of [Wire the gate](#wire-the-gate), and make it work on
@@ -225,9 +309,12 @@ as in step 2 of [Wire the gate](#wire-the-gate), and make it work on
 
 Before switching the required checks, compare each moved job's last run in
 its old workflow with its run in the entry workflow on each kind of event it
-will now see: a pull request from this repository, a merge group, and a
-Dependabot pull request if Dependabot opens them. The same steps should run,
-skip, and succeed.
+will now see: a pull request from this repository, a pull request from a fork
+if the repository accepts them, a merge group, and a Dependabot pull request
+if Dependabot opens them. The same steps should run, skip, and succeed. An
+event the old workflow never ran on has no earlier run to compare. For that
+event, check the moved job's run against what its steps are meant to do on
+it.
 
 ```yaml
 jobs:

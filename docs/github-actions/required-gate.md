@@ -44,22 +44,26 @@ is `success`. The example uses `build` and `test` as placeholders. Copy
   and `edited`. Changing the base branch emits `edited` and runs the workflow,
   but do not assume that run tests the new base. In each of five base changes
   observed in test repositories, the `edited` run used the test merge commit
-  from before the change and ran the old base's version of the workflow. That
-  has not been shown to happen every time. After every base change, check
-  that the latest gate run finished and tested the new base. GitHub documents
-  the run's `GITHUB_SHA` as the last merge commit on the pull request's merge
-  branch. Its first parent should be the new base branch's tip, which a step
-  can print with `git rev-parse HEAD^1` after a checkout with
-  `fetch-depth: 2`. In four of those runs, `GITHUB_BASE_REF` and the event's
-  `pull_request.base` already named the new base, so they do not show which
-  base a run tested. A run whose first parent is the old base's tip says
-  nothing about the merge with the new base. Title and description edits also
-  emit `edited` and run the workflow. Keep the required jobs and gate eligible
-  on those edits. Skipping a needed job fails the gate, and skipping the gate
-  itself can satisfy the required check.
+  from before the change and ran the old base's version of the workflow.
+  Whether it always does has not been established. After every base change,
+  check that the latest gate run finished and tested the new base. GitHub
+  documents the run's `GITHUB_SHA` as the last merge commit on the pull
+  request's merge branch. Its first parent should be the new base branch's tip
+  as it was when GitHub made that merge commit. A step can print the first
+  parent with `git rev-parse HEAD^1` after a checkout with `fetch-depth: 2`.
+  Put that step in its own job, not in the gate, which stays short and
+  self-contained, and grant the job what its checkout needs: `actions/checkout`
+  recommends `contents: read`. In four of those runs, `GITHUB_BASE_REF` and
+  the event's `pull_request.base` already named the new base, so they do not
+  show which base a run tested. A run whose first parent is the old base's
+  tip says nothing about the merge with the new base. Title and description
+  edits also emit `edited` and run the workflow. Keep the required jobs and
+  gate eligible on those edits. Skipping a needed job fails the gate, and
+  skipping the gate itself can satisfy the required check.
   [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
   [Pull request webhook](https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request),
-  [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks)
+  [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks),
+  [Checkout permissions](https://github.com/actions/checkout#recommended-permissions)
 
   Keep `edited` in the list all the same. GitHub reports a base change as
   `edited`, so without that activity a base change starts no gate run, and
@@ -177,7 +181,7 @@ the other's marker: the earlier job looks only for its own markers, such as
 `<!-- gate-passed:<gate name>:<sha> -->`. A run that still uses the earlier
 job can therefore post a second comment on a head the new job has already
 commented on. After the upgrade merges, the runs known to still use the
-earlier job are any gated run on another open pull request that is still
+earlier job include any gated run on another open pull request that is still
 queued or in progress, and any re-run of a run that started before the merge.
 A re-run uses the original run's `GITHUB_SHA`, so it runs the workflow from the
 test merge commit it first ran on.
@@ -282,14 +286,14 @@ gate fails. Which of two results with the same name on one head a required
 check uses, and how it treats the results of a cancelled run, has not been
 established here.
 
-A review of this layout recommended one workflow-level group in place of the
-job-level groups on the other jobs, keyed on the workflow, event name, and ref
-(for example
+A review of this layout recommended one workflow-level group keyed on the
+workflow, event name, and ref (for example
 `${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}`), with
 `cancel-in-progress: true`, while the `gate-passed` job keeps its own group.
-This layout is unverified. GitHub processes runs in a group in the order each
-started waiting on the group, not the order in which the workflows were
-dispatched, and says that ordering is not guaranteed, so the run from the
+This guide reads "one group" as replacing the job-level groups on the other
+jobs. This layout is unverified. GitHub processes runs in a group in the
+order each started waiting on the group, not the order in which the workflows
+were dispatched, and says that ordering is not guaranteed, so the run from the
 newer event is not promised to be the one that survives. When a run is
 cancelled, a running job whose `if` still evaluates to true, such as the
 gates' `always()`, is not cancelled, so do not assume that cancelling a run

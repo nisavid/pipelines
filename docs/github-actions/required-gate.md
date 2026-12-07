@@ -48,18 +48,23 @@ is `success`. The example uses `build` and `test` as placeholders. Copy
   Whether it always does has not been established. After every base change,
   check that the latest gate run finished and tested the new base. GitHub
   documents the run's `GITHUB_SHA` as the last merge commit on the pull
-  request's merge branch. Its first parent should be the new base branch's tip
-  as it was when GitHub made that merge commit. A step can print the first
-  parent with `git rev-parse HEAD^1` after a checkout with `fetch-depth: 2`.
-  Put that step in its own job, not in the gate, which stays short and
-  self-contained, and grant the job what its checkout needs: `actions/checkout`
-  recommends `contents: read`. In four of those runs, `GITHUB_BASE_REF` and
-  the event's `pull_request.base` already named the new base, so they do not
-  show which base a run tested. A run whose first parent is the old base's
-  tip says nothing about the merge with the new base. Title and description
-  edits also emit `edited` and run the workflow. Keep the required jobs and
-  gate eligible on those edits. Skipping a needed job fails the gate, and
-  skipping the gate itself can satisfy the required check.
+  request's merge branch. Its first parent should be the commit the new base
+  branch pointed to when the base changed, or a commit added to that branch
+  after the change. A run whose first parent is any other commit, such as the
+  old base's tip or an earlier commit of the new base, says nothing about the
+  merge with the new base. A step can print the first parent with
+  `git rev-parse HEAD^1` after a checkout with `fetch-depth: 2`. Put that step
+  in its own job, not in the gate, which stays short and self-contained, and
+  grant the job what its checkout needs: `actions/checkout` recommends
+  `contents: read`. The observed runs that tested the old base also ran the
+  old base's version of the workflow, so such a run prints the first parent
+  only if that version already has the job. Treat a run without that output
+  as not checked. In four of the observed runs, `GITHUB_BASE_REF` and the
+  event's `pull_request.base` already named the new base, so they do not show
+  which base a run tested. Title and description edits also emit `edited` and
+  run the workflow. Keep the required jobs and gate eligible on those edits.
+  Skipping a needed job fails the gate, and skipping the gate itself can
+  satisfy the required check.
   [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
   [Pull request webhook](https://docs.github.com/en/webhooks/webhook-events-and-payloads#pull_request),
   [Required status check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#handling-skipped-but-required-checks),

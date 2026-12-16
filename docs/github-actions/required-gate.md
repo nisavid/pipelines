@@ -163,7 +163,8 @@ creates apart from commit statuses. A failed comment job making the state
 `unstable` has not been observed on a hosted run. On the pull requests that such
 automation merges, either skip the comment job with a condition in its `if` on
 the base or head branch, which also means no comment there, or have the
-automation accept `unstable` when every required check passed.
+automation accept `unstable` only when every required check passed and this
+comment job is the only check or commit status that did not.
 [MergeStateStatus](https://docs.github.com/en/graphql/reference/pulls#enum-mergestatestatus),
 [Status checks](https://docs.github.com/en/pull-requests/reference/status-checks#types-of-status-checks-on-github)
 

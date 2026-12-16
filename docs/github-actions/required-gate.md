@@ -155,6 +155,13 @@ post and sets `continue-on-error: true`. If only the comment job fails, the pull
 request shows a failed advisory check. The workflow run still succeeds, and
 the gate's check stays successful.
 
+That failed check can still hold up automation that merges only when GitHub
+reports the pull request's `mergeable_state` (`mergeStateStatus` in GraphQL) as
+`clean`, because a failing check that isn't required can make the state
+`unstable`. On branches that such automation merges, skip the comment job with a
+condition in its `if`, or have the automation check only the required checks.
+[MergeStateStatus](https://docs.github.com/en/graphql/reference/pulls#mergestatestatus)
+
 The comment means only that every gate in this run passed at the stated
 head. It does not mean the pull request can merge. Whether the pull request
 can merge depends on the repository's merge rules, which GitHub enforces.

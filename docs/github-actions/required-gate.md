@@ -156,11 +156,16 @@ request shows a failed advisory check. The workflow run still succeeds, and
 the gate's check stays successful.
 
 That failed check can still hold up automation that merges only when GitHub
-reports the pull request's `mergeable_state` (`mergeStateStatus` in GraphQL) as
-`clean`, because a failing check that isn't required can make the state
-`unstable`. On branches that such automation merges, skip the comment job with a
-condition in its `if`, or have the automation check only the required checks.
-[MergeStateStatus](https://docs.github.com/en/graphql/reference/pulls#mergestatestatus)
+reports the pull request's `mergeable_state` as `clean`, because the state may
+be `unstable` instead. GitHub documents the GraphQL `UNSTABLE` merge state as
+mergeable with a non-passing commit status, and counts the checks GitHub Actions
+creates apart from commit statuses. A failed comment job making the state
+`unstable` has not been observed on a hosted run. On the pull requests that such
+automation merges, either skip the comment job with a condition in its `if` on
+the base or head branch, which also means no comment there, or have the
+automation accept `unstable` when every required check passed.
+[MergeStateStatus](https://docs.github.com/en/graphql/reference/pulls#enum-mergestatestatus),
+[Status checks](https://docs.github.com/en/pull-requests/reference/status-checks#types-of-status-checks-on-github)
 
 The comment means only that every gate in this run passed at the stated
 head. It does not mean the pull request can merge. Whether the pull request

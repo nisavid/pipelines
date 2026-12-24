@@ -647,6 +647,18 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("check: cargo audit", out)
 
+    def test_a_repository_that_turned_private_is_printed_private_though_its_rules_read_fails(self):
+        for error, expected in ((watch.NotFound("HTTP 404"), 0), (watch.WatchError("HTTP 403"), 1)):
+            with self.subTest(str(error)):
+                gh = traced_gh()
+                self.assertIn("repository: %s (public)" % REPO, self.scan(gh, at(24))[1])
+                gh.pages = [[node(REPO, TRACED_SHA, private=True)]]
+                gh.rules[rules_path(REPO)] = error
+                code, out, _ = self.scan(gh, at(25))
+                self.assertEqual(code, expected)
+                self.assertIn("repository: %s (private)" % REPO, out)
+                self.assertEqual([entry["private"] for entry in self.ledger()["entries"].values()], [True])
+
     def test_a_malformed_rules_reply_costs_only_its_repository(self):
         bad = [[{"type": "required_status_checks"}]]
         good = check_run(1, "ci", "failure", "2026-12-01T00:00:00Z")

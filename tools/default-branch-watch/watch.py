@@ -150,15 +150,16 @@ def required_checks(gh, node):
 
 
 def empty_inventory():
-    return {"covered": [], "excluded": [], "unread": [], "seen": [], "errors": [], "complete": False}
+    return {"covered": [], "excluded": [], "unread": [], "seen": [], "private": {}, "errors": [], "complete": False}
 
 
 def inventory(gh, exclusions):
     """Read the owner's repositories. Returns a dict:
 
     covered: repositories with required checks in force; unread: names whose rules could not be read;
-    seen: every name listed; excluded: names left out by the exclusion list; errors; and `complete`,
-    false when a GraphQL page failed (what was read before it is still returned).
+    seen: every name listed; private: whether each listed name is private; excluded: names left out by
+    the exclusion list; errors; and `complete`, false when a GraphQL page failed (what was read before
+    it is still returned).
     """
     inv = empty_inventory()
     cursor = None
@@ -181,6 +182,7 @@ def inventory(gh, exclusions):
                     name = None
                     raise TypeError("repository without a name")
                 inv["seen"].append(name)
+                inv["private"][name] = node["isPrivate"]
                 branch_ref = node["defaultBranchRef"]
                 if not branch_ref:
                     continue
@@ -349,7 +351,7 @@ def update_ledger(gh, state, repo, moment):
     """Apply one repository's observations. Returns (new ids, required checks with no result)."""
     for open_entry in state["entries"].values():
         if open_entry["repo"] == repo["repo"]:
-            open_entry["private"], open_entry["branch"] = repo["private"], repo["branch"]
+            open_entry["branch"] = repo["branch"]
     results = observe(gh, repo)
     new_ids = []
     for check, seen in sorted(results.items()):
@@ -440,6 +442,9 @@ def scan(args, gh, moment):
         errors += inv["errors"]
     except (WatchError,) + SHAPE_ERRORS as error:
         errors.append(str(error))
+    for entry in state["entries"].values():
+        if entry["repo"] in inv["private"]:  # also when its rules could not be read
+            entry["private"] = inv["private"][entry["repo"]]
     for repo in inv["covered"]:
         try:
             ids, absent = update_ledger(gh, state, repo, moment)

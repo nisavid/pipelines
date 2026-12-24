@@ -6,4 +6,6 @@ The repository tracks the shared planning work, decisions, and CI vocabulary. It
 
 Use the [GitHub Actions gate job reference](docs/github-actions/required-gate.md) when setting up required status checks.
 
+The [default-branch watch](tools/default-branch-watch/README.md) reads the required checks on the default branches the `gh` login owns and reports the ones that are newly red or whose delivery is unconfirmed.
+
 The CI-provider evaluation lives in a separate, time-boxed repository, `ci-evals`, in the nisavid-io organization.

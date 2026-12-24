@@ -47,10 +47,12 @@ def rules_for(*contexts):
 class FakeGh:
     """A stand-in for GitHub: a REST read it was not set up for fails the test."""
 
-    def __init__(self, pages=None, rules=None, runs=None, statuses=None, events=None, remaining=4000, failing=()):
+    def __init__(self, pages=None, rules=None, runs=None, statuses=None, events=None, remaining=4000, failing=(),
+                 suites=None):
         self.pages = pages or []          # GraphQL result pages: lists of nodes
         self.rules, self.runs, self.statuses = rules or {}, runs or {}, statuses or {}
         self.events, self.remaining, self.failing = events or {}, remaining, set(failing)
+        self.suites = suites or {}        # check-suite counts by path; 1 for any other commit with runs set up
         self.calls, self.queries = [], []
 
     def _check(self, path):
@@ -71,6 +73,9 @@ class FakeGh:
             if not known:
                 raise AssertionError("no such run to read: " + path)
             return {"event": self.events.get(path, "push")}
+        if path.endswith("/check-suites?per_page=1"):
+            if path.replace("/check-suites?per_page=1", "/check-runs?per_page=100&filter=all") in self.runs:
+                return {"total_count": self.suites.get(path, 1), "check_suites": []}
         raise AssertionError("unexpected read " + path)
 
     def rest_pages(self, path):
@@ -97,6 +102,10 @@ class FakeGh:
 
 def runs_path(repo, sha):
     return "repos/%s/commits/%s/check-runs?per_page=100&filter=all" % (repo, sha)
+
+
+def suites_path(repo, sha):
+    return "repos/%s/commits/%s/check-suites?per_page=1" % (repo, sha)
 
 
 def statuses_path(repo, sha):
@@ -215,6 +224,66 @@ class WatchTests(unittest.TestCase):
         later = item_ids(self.scan(gh, at(29))[1])
         self.assertEqual(len(later), 1)
         self.assertNotEqual(first, later[0])
+
+    def test_a_return_to_the_commit_of_a_closed_entry_is_a_new_item_with_its_own_id(self):
+        gh = FakeGh(pages=[[node("o/r", "aaa", protection=["ci"])]], rules={rules_path("o/r"): [[]]},
+                    runs={runs_path("o/r", "aaa"): [[check_run(1, "ci", "failure", "2026-12-01T00:00:00Z")]],
+                          runs_path("o/r", "bbb"): [[check_run(2, "ci", "success", "2026-12-02T00:00:00Z")]]})
+        target = gh.pages[0][0]["defaultBranchRef"]["target"]
+        old = item_ids(self.scan(gh, at(20))[1])[0]
+        target["oid"] = "bbb"
+        self.assertEqual(self.scan(gh, at(21))[1], "")
+        target["oid"] = "aaa"
+        dry = item_ids(run(["scan", "--dry-run", "--state-dir", self.state], gh, at(22))[1])
+        new = item_ids(self.scan(gh, at(22))[1])
+        self.assertEqual(len(new), 1)
+        self.assertNotEqual(new[0], old)
+        self.assertEqual(dry, new)
+        before = self.ledger()["entries"]
+        self.assertEqual(run(["mark-sent", "--state-dir", self.state, old], gh, at(22))[0], 0)
+        self.assertEqual(run(["ack", "--state-dir", self.state, old], gh, at(22))[0], 0)
+        ledger = self.ledger()
+        self.assertEqual(ledger["entries"], before)
+        self.assertEqual([(e["id"], e["delivery"], e["last_sent_at"]) for e in ledger["history"]],
+                         [(old, "acknowledged", "2026-12-22T09:17:00Z")])
+        self.assertEqual(item_ids(self.scan(gh, at(23))[1]), new)
+        # A third stretch at the same commit gets a third id.
+        target["oid"] = "bbb"
+        self.scan(gh, at(24))
+        target["oid"] = "aaa"
+        self.assertNotIn(item_ids(self.scan(gh, at(25))[1])[0], [old, new[0]])
+
+    def test_a_first_time_id_does_not_change(self):
+        self.assertEqual(watch.entry_id(watch.empty_state(), "o/r", "ci", "1"), "dbw-bbb11725c590")
+
+    def head_whose_result_is_out_of_reach(self, suites):
+        """An open entry, then no listed run for its check, an older green status with its name, and a suite count."""
+        green = {"context": "ci", "state": "success", "created_at": "2026-11-01T00:00:00Z", "id": 7, "target_url": None}
+        gh = FakeGh(pages=[[node("o/r", "abc", protection=["ci"])]], rules={rules_path("o/r"): [[]]},
+                    runs={runs_path("o/r", "abc"): [[check_run(1, "ci", "failure", "2026-12-01T00:00:00Z")]]},
+                    statuses={statuses_path("o/r", "abc"): [[green]]})
+        ident = item_ids(self.scan(gh, at(24))[1])[0]
+        gh.runs[runs_path("o/r", "abc")] = [[]]
+        gh.suites[suites_path("o/r", "abc")] = suites
+        gh.calls.clear()
+        return gh, ident
+
+    def test_a_head_over_the_check_suite_limit_is_an_error_and_keeps_its_open_item(self):
+        gh, ident = self.head_whose_result_is_out_of_reach(1001)
+        before = self.ledger()
+        code, out, err = self.scan(gh, at(25))
+        self.assertEqual(code, 1)
+        self.assertIn("error: o/r: the head has 1001 check suites", err)
+        self.assertEqual(item_ids(out), [ident])
+        self.assertEqual(self.ledger(), before)
+        self.assertNotIn(statuses_path("o/r", "abc"), gh.calls)
+        self.assertLess(gh.calls.index(runs_path("o/r", "abc")), gh.calls.index(suites_path("o/r", "abc")))
+
+    def test_a_head_at_the_check_suite_limit_is_read_as_usual(self):
+        gh, ident = self.head_whose_result_is_out_of_reach(1000)
+        self.assertEqual(self.scan(gh, at(25)), (0, "", ""))
+        self.assertIn(statuses_path("o/r", "abc"), gh.calls)
+        self.assertEqual([entry["id"] for entry in self.ledger()["history"]], [ident])
 
     def test_first_red_is_the_earliest_after_the_last_green(self):
         gh = traced_gh()

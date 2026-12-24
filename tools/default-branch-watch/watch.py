@@ -22,6 +22,7 @@ GREEN = {"success", "neutral", "skipped"}
 STATUS_RED = {"failure", "error"}
 STATUS_GREEN = {"success"}
 QUOTA_FLOOR = 1000
+SUITE_LIMIT = 1000  # the check-runs list covers only this many of a commit's newest check suites
 RESEND_AFTER = datetime.timedelta(hours=20)
 GH_TIMEOUT_SECONDS = 120
 # What an unexpected reply shape raises; each read boundary turns it into one error.
@@ -239,6 +240,11 @@ def observe(gh, repo):
                     "run_id": str(run["id"]),
                     "url": run["html_url"],
                 })
+    # Read after the runs, so a suite added while they were read is counted.
+    suites = gh.rest("repos/%s/commits/%s/check-suites?per_page=1" % (name, sha))["total_count"]
+    if suites > SUITE_LIMIT:
+        raise WatchError("the head has %d check suites and GitHub lists check runs from only the newest %d" % (
+            suites, SUITE_LIMIT))
     missing = [check for check in repo["required"] if check not in found]
     if missing:
         for page in gh.rest_pages("repos/%s/commits/%s/statuses?per_page=100" % (name, sha)):
@@ -276,8 +282,16 @@ def run_event(gh, repo, observation):
         return "unknown"  # a failed event read is not an error: the item and its link still go out
 
 
-def entry_id(repo, check, run_id):
-    return "dbw-" + hashlib.sha256(("%s\n%s\n%s" % (repo, check, run_id)).encode()).hexdigest()[:12]
+def entry_id(state, repo, check, run_id):
+    """An id no other entry has: the same red run can start a second entry when the branch returns to its commit."""
+    base = text = "%s\n%s\n%s" % (repo, check, run_id)
+    count = 1
+    while True:
+        ident = "dbw-" + hashlib.sha256(text.encode()).hexdigest()[:12]
+        if find_entry(state, ident) is None:
+            return ident
+        count += 1
+        text = "%s\n%d" % (base, count)
 
 
 def empty_state():
@@ -350,7 +364,7 @@ def update_ledger(gh, state, repo, moment):
         if not seen["red"] or entry:
             continue
         first = seen["first_red"]
-        ident = entry_id(repo["repo"], check, first["run_id"])
+        ident = entry_id(state, repo["repo"], check, first["run_id"])
         state["entries"][key] = {
             "id": ident,
             "repo": repo["repo"],

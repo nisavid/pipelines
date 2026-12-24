@@ -279,6 +279,14 @@ class WatchTests(unittest.TestCase):
         self.assertNotIn(statuses_path("o/r", "abc"), gh.calls)
         self.assertLess(gh.calls.index(runs_path("o/r", "abc")), gh.calls.index(suites_path("o/r", "abc")))
 
+    def test_a_head_over_the_check_suite_limit_is_an_error_even_when_every_required_check_is_listed(self):
+        gh, ident = self.head_whose_result_is_out_of_reach(1001)
+        gh.runs[runs_path("o/r", "abc")] = [[check_run(2, "ci", "success", "2026-12-02T00:00:00Z")]]
+        before = self.ledger()
+        code, out, err = self.scan(gh, at(25))
+        self.assertEqual((code, item_ids(out), self.ledger()), (1, [ident], before))
+        self.assertIn("error: o/r: the head has 1001 check suites", err)
+
     def test_a_head_at_the_check_suite_limit_is_read_as_usual(self):
         gh, ident = self.head_whose_result_is_out_of_reach(1000)
         self.assertEqual(self.scan(gh, at(25)), (0, "", ""))

@@ -1,0 +1,79 @@
+{
+ "id": "S06",
+ "title": "Failed, deploy stopped with nothing released",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "step failure",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "neither-out", "exit": 1}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "step timed out",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "neither-out", "exit": 124}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "step cancelled",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "neither-out", "exit": 130}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "step failure",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-nothing-pages-not-out", "exit": 1}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "step timed out",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "function-nothing-pages-not-out", "exit": 124}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "step cancelled",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "function-nothing-pages-not-out", "exit": 130}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "case": "step failure",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "both-nothing", "exit": 1}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "case": "step timed out",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "both-nothing", "exit": 124}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "case": "step cancelled",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-nothing", "exit": 130}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  }
+ ]
+}

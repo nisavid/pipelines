@@ -1,0 +1,23 @@
+{
+ "id": "S31",
+ "title": "Switched off",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "switch": "off"},
+    {"at": 0, "merge": "A"},
+    {"at": 20, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "switch": "off"},
+    {"at": 0, "merge": "A"},
+    {"at": 20, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "failure"}}}
+   ]
+  }
+ ]
+}

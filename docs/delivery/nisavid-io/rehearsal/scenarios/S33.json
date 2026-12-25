@@ -1,0 +1,37 @@
+{
+ "id": "S33",
+ "title": "Switched back on, no catch-up",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "switch": "off"},
+    {"at": 0, "merge": "A"},
+    {"at": 20, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}}},
+    {"at": 30, "switch": "on"},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 40, "switch": "off"},
+    {"at": 60, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}, "started_by": "request"}},
+    {"at": 90, "switch": "on"}
+   ]
+  },
+  {
+   "variant": "c",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 40, "switch": "off"},
+    {"at": 90, "switch": "on"}
+   ]
+  }
+ ]
+}

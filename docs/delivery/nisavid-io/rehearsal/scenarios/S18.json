@@ -1,0 +1,62 @@
+{
+ "id": "S18",
+ "title": "Settled by a later deploy, delivered",
+ "commits": {"X": [], "A": ["X"], "B": ["A"]},
+ "cases": [
+  {
+   "case": "after S11",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-named", "exit": 1}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "after S12",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "after S14",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-out", "exit": 130}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "after S15",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "after S16",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "home page"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "after S17, B's run started by request",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "X"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}, "started_by": "request"}}
+   ]
+  }
+ ]
+}

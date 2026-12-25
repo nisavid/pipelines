@@ -1,0 +1,397 @@
+"""Evidence for: the classifier's helpers, and reads that go by content and never by status.
+
+All data here is invented for the tests.
+"""
+
+import contextlib
+import http.server
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import classify  # noqa: E402
+import run  # noqa: E402
+import serve  # noqa: E402
+
+A, B = classify.commit_id("A"), classify.commit_id("B")
+HOME = b"<title>home</title>"
+
+
+@contextlib.contextmanager
+def site(replies):
+    """A server that answers each path with (status, body), and any other path with the home page."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            status, body = replies.get(self.path.split("?")[0], (200, HOME))
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    try:
+        yield "http://127.0.0.1:%d" % server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def read(status, body):
+    with site({"/revision.txt": (status, body)}) as url:
+        return classify.read_revision(url, 2)
+
+
+class ReadTest(unittest.TestCase):
+    def test_home_page_with_success_status_is_not_a_read(self):
+        with site({}) as url:
+            self.assertEqual(classify.read_revision(url, 2), {"kind": "home page"})
+
+    def test_whole_body_must_be_one_commit_id(self):
+        for body in (A.encode(), A.encode() + b"\n"):
+            with self.subTest(body=body):
+                self.assertEqual(read(200, body), {"kind": "commit", "id": A})
+        for body in (b"", A.encode() + b"\r\n", A.encode() + b"\n\n", b"\n" + A.encode(), A.encode() + b" x\n",
+                     A.encode() * 2, A[:39].encode(), A.upper().encode(), b"id " + A.encode()):
+            with self.subTest(body=body):
+                self.assertEqual(read(200, body), {"kind": "other content"})
+
+    def test_status_is_ignored(self):
+        self.assertEqual(read(500, A.encode()), {"kind": "commit", "id": A})
+        self.assertEqual(read(404, HOME), {"kind": "home page"})
+        self.assertEqual(read(200, b"please wait"), {"kind": "other content"})
+
+    def test_no_reply(self):
+        with socket.socket() as closed, socket.socket() as silent:
+            closed.bind(("127.0.0.1", 0))
+            silent.bind(("127.0.0.1", 0))
+            silent.listen()
+            for end, reason in ((closed, "error"), (silent, "timeout")):
+                url = "http://127.0.0.1:%d" % end.getsockname()[1]
+                self.assertEqual(classify.read_revision(url, 0.2), {"kind": "no reply", "reason": reason})
+
+    def test_classifier_goes_by_the_server_and_not_by_the_fixture(self):
+        scenario = {"id": "T", "commits": {"A": []}}
+        step = {"name": classify.DEPLOY_STEP, "conclusion": "success", "log": "x", "exit": 0}
+        case = {"timeline": [{"merge": "A"}, {"run": {
+            "commit": "A", "checks": {"conclusion": "success"}, "own_check": {"serves": "A"},
+            "deploy_job": {"conclusion": "success", "steps": [step]}}}]}
+        with site({}) as url:
+            row = classify.classify_case(scenario, case, lambda _event: url, lambda _step: "", 2)
+        self.assertEqual(row["state"], "Uncertain")
+        with site({"/revision.txt": (200, A.encode())}) as url:
+            row = classify.classify_case(scenario, case, lambda _event: url, lambda _step: "", 2)
+        self.assertEqual(row["state"], "Delivered")
+
+
+UPDATING = "i  functions: updating Node.js 22 (2nd Gen) function f(r)...\n"
+FUNCTION_OUT = "\u2714  functions[f(r)] Successful update operation.\n"
+FUNCTION_SKIPPED = "\u2714  functions[f(r)] Skipped (No changes detected)\n"
+RELEASING = "i  hosting[s]: releasing new version...\n"
+PAGES_OUT = "\u2714  hosting[s]: release complete\n"
+ERROR = "\nError: it broke\n"
+
+
+class LogTest(unittest.TestCase):
+    def check(self, log, function, pages, state):
+        parts = classify.sort_parts(log)
+        self.assertEqual(parts, {"function": function, "pages": pages})
+        self.assertEqual(classify.judge_stopped(parts), state)
+
+    def test_each_rule(self):
+        out, not_out, nothing, unnamed = "went out", "did not go out", "nothing to send", "not named"
+        self.check(None, unnamed, unnamed, "Uncertain")
+        self.check("", unnamed, unnamed, "Uncertain")
+        self.check("no part is named here\n", unnamed, unnamed, "Uncertain")
+        self.check(ERROR, not_out, not_out, "Failed")
+        self.check(FUNCTION_OUT + ERROR, out, not_out, "Partial")
+        self.check(FUNCTION_OUT, out, unnamed, "Uncertain")
+        self.check(UPDATING + ERROR, unnamed, not_out, "Uncertain")
+        self.check(FUNCTION_SKIPPED + ERROR, nothing, not_out, "Failed")
+        self.check(FUNCTION_SKIPPED + RELEASING + ERROR, nothing, unnamed, "Uncertain")
+        self.check(UPDATING + FUNCTION_OUT + RELEASING + PAGES_OUT, out, out, "Uncertain")
+
+    def test_error_line_alone_does_not_decide(self):
+        self.check(UPDATING + RELEASING + ERROR, "not named", "not named", "Uncertain")
+        self.check(FUNCTION_SKIPPED, "nothing to send", "not named", "Uncertain")
+
+    def test_error_line_must_end_the_log(self):
+        self.check(ERROR + "i  functions: something went on\n", "not named", "not named", "Uncertain")
+        self.check(ERROR + "- a detail\n[error] the step ended with code 2\n", "did not go out", "did not go out",
+                   "Failed")
+
+    def test_terminal_colors(self):
+        self.check("\x1b[32m\x1b[1m\u2714  hosting[s]:\x1b[22m\x1b[39m release complete\n", "not named", "went out",
+                   "Uncertain")
+
+
+class LineTest(unittest.TestCase):
+    def test_words_in_parentheses_are_filled_in_order(self):
+        line = classify.make_line("x", None, [("(part) then (part) at (step)", ["one", "two", "three (3)"])])
+        self.assertEqual(line["lines"], ["one then two at three (3)"])
+        self.assertEqual(line["templates"], ["(part) then (part) at (step)"])
+
+
+class LedgerTest(unittest.TestCase):
+    def ledger(self, **extra):
+        scenario = {"commits": {"X": [], "A": ["X"], "B": ["A"], "C": ["B"]}, **extra}
+        ledger = classify.Ledger(scenario, {}, None, None)
+        for commit in "AB":
+            ledger.apply({"merge": commit})
+        return ledger
+
+    def uncertain(self, ledger, commit, finished):
+        ledger.now += 1
+        ledger.set_line(commit, classify.uncertain_line("test", finished))
+        ledger.line_run[commit] = ledger.now
+        ledger.under_way.discard(commit)
+
+    def finished(self, ledger, commit):
+        self.uncertain(ledger, commit, True)
+
+    def stopped(self, ledger, commit):
+        self.uncertain(ledger, commit, False)
+
+    def states(self, ledger, commits="AB"):
+        return [ledger.lines[commit]["state"] for commit in commits]
+
+    def run_event(self, commit, steps, conclusion="success", **extra):
+        return {"run": {"commit": commit, "checks": {"conclusion": "success"},
+                        "deploy_job": {"conclusion": conclusion, "steps": steps}, **extra}}
+
+    def failed_run(self, commit, **extra):
+        return self.run_event(commit, [{"name": "Install", "conclusion": "failure"}], "failure", **extra)
+
+    def superseded_run(self, commit, **extra):
+        return self.run_event(commit, [{"name": classify.SKIP_STEP, "conclusion": "success",
+                                        "newer_commit_on_main": True}], **extra)
+
+    def test_contains(self):
+        ledger = self.ledger()
+        self.assertTrue(ledger.contains("C", "X"))
+        self.assertTrue(ledger.contains("A", "A"))
+        self.assertFalse(ledger.contains("A", "B"))
+
+    def test_a_runs_own_check_settles_no_commit_as_not_delivered(self):
+        ledger = self.ledger()
+        self.finished(ledger, "A")
+        self.finished(ledger, "B")
+        ledger.after_read({"kind": "commit", "commit": "X"}, own="B")
+        self.assertEqual(ledger.lines["A"]["state"], "Uncertain")
+        ledger.after_read({"kind": "commit", "commit": "X"})
+        self.assertEqual([ledger.lines[c]["state"] for c in "AB"], ["Not delivered"] * 2)
+
+    def test_a_read_after_the_next_deploy_never_settles_that_deploy_as_not_delivered(self):
+        for served, expected in (("X", ["Not delivered", "Uncertain"]), ("A", ["Delivered", "Uncertain"]),
+                                 ("B", ["Delivered", "Delivered"])):
+            with self.subTest(served=served):
+                ledger = self.ledger()
+                self.finished(ledger, "A")
+                self.finished(ledger, "B")
+                ledger.after_read({"kind": "commit", "commit": served}, just_deployed="B")
+                self.assertEqual(self.states(ledger), expected)
+
+    def test_a_stopped_deploy_is_settled_only_through_a_later_deploy(self):
+        for served, expected in (("X", ["Not delivered"] * 2), ("A", ["Uncertain", "Not delivered"]),
+                                 ("B", ["Delivered"] * 2)):
+            with self.subTest(served=served):
+                ledger = self.ledger()
+                self.stopped(ledger, "A")
+                for early in "AX":
+                    ledger.after_read({"kind": "commit", "commit": early})
+                    self.assertEqual(ledger.lines["A"]["state"], "Uncertain")
+                self.finished(ledger, "B")
+                ledger.after_read({"kind": "commit", "commit": served})
+                self.assertEqual(self.states(ledger), expected)
+
+    def test_a_stopped_deploy_stays_uncertain_while_a_commit_that_contains_it_is_served(self):
+        ledger = self.ledger()
+        ledger.apply({"merge": "C"})
+        self.stopped(ledger, "A")
+        self.stopped(ledger, "B")
+        self.finished(ledger, "C")
+        ledger.after_read({"kind": "commit", "commit": "B"})
+        self.assertEqual(self.states(ledger, "ABC"), ["Uncertain", "Uncertain", "Not delivered"])
+        ledger.after_read({"kind": "commit", "commit": "X"})
+        self.assertEqual(self.states(ledger, "ABC"), ["Not delivered"] * 3)
+
+    def test_lag_waits_until_the_change_counts_as_delivered(self):
+        ledger = self.ledger()
+        self.stopped(ledger, "A")
+        ledger.clock = 5
+        ledger.after_read({"kind": "commit", "commit": "A"})
+        self.assertEqual(ledger.lags, {})
+        self.finished(ledger, "B")
+        ledger.clock = 9
+        ledger.after_read({"kind": "commit", "commit": "B"})
+        self.assertEqual({commit: lag["minutes"] for commit, lag in ledger.lags.items()}, {"A": 5, "B": 9})
+
+    def test_a_skipped_run_leaves_the_commits_line(self):
+        ledger = self.ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.superseded_run("A"))
+        ledger.apply({"switch": "off"})
+        ledger.apply({"run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": None}})
+        self.assertEqual(ledger.lines["A"]["state"], "Failed")
+        self.assertEqual([(entry["state"], entry["on_commit"]) for entry in ledger.run_summaries],
+                         [("Failed", True), ("Superseded", False), ("Switched off", False)])
+
+    def test_a_skipped_recovery_is_not_started_again(self):
+        for started_by, recovery in (("recovery", "None"), ("request", "Redeploy")):
+            with self.subTest(started_by=started_by):
+                ledger = self.ledger()
+                ledger.apply(self.failed_run("A"))
+                ledger.apply(self.superseded_run("A", started_by=started_by))
+                self.assertEqual(ledger.recovery("A")["recovery"], recovery)
+
+    def test_a_later_run_brings_its_recovery_only_to_an_uncertain_commit(self):
+        cancelled = self.run_event("B", [], "cancelled")
+        for later in (self.failed_run("B"), cancelled):
+            ledger = self.ledger()
+            self.finished(ledger, "B")
+            ledger.apply(later)
+            self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
+            self.assertEqual((ledger.recovery("B")["recovery"], ledger.recovery("B")["starts"]), ("Redeploy", True))
+            ledger.after_read({"kind": "commit", "commit": "B"})
+            self.assertEqual(ledger.recovery("B")["recovery"], "None")
+            ledger.apply(later)
+            self.assertEqual(ledger.recovery("B")["recovery"], "None")
+
+    def stopped_run(self, commit, log, **extra):
+        step = {"name": classify.DEPLOY_STEP, "conclusion": "failure", "log": log}
+        return self.run_event(commit, [step], "failure", **extra)
+
+    def held_ledger(self):
+        """A failed, and the deploy of B, the latest main, stopped as uncertain."""
+        ledger = self.ledger()
+        ledger.run_deploy = lambda step: step["log"]
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.stopped_run("B", ""))
+        return ledger
+
+    def starts(self, ledger, commits="AB"):
+        return [ledger.recovery(commit)["starts"] for commit in commits]
+
+    def test_nothing_starts_while_the_latest_main_is_uncertain_after_a_stopped_deploy(self):
+        ledger = self.held_ledger()
+        self.assertEqual(ledger.recovery("A"), {
+            "recovery": "None", "starts": False,
+            "reasons": ["a redeploy is due", "the latest main is uncertain after a stopped deploy"],
+            "why": "a redeploy is due; the latest main is uncertain after a stopped deploy"})
+        with self.assertRaises(classify.FixtureError):
+            ledger.apply({"start": {"for": "A"}})
+        ledger.apply({"switch": "off"})  # a skipped run is passed over, and its catch-up is held too
+        ledger.apply({"run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": None}})
+        ledger.apply({"switch": "on"})
+        self.assertEqual(self.starts(ledger), [False, False])
+        ledger.after_read({"kind": "commit", "commit": "B"})  # a read alone settles no stopped deploy
+        self.assertEqual(self.starts(ledger), [False, False])
+
+    def test_the_newest_run_of_the_latest_main_lifts_or_renews_the_hold(self):
+        partial = self.stopped_run("B", FUNCTION_OUT + ERROR)
+        for later in (self.failed_run("B"), partial, self.run_event("B", [], "cancelled")):
+            ledger = self.held_ledger()
+            ledger.apply(later)
+            self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
+            self.assertEqual(self.starts(ledger), [True, True])
+            ledger.apply(self.stopped_run("B", ""))
+            self.assertEqual(self.starts(ledger), [False, False])
+
+    def test_an_unconfirmed_deploy_of_the_latest_main_is_not_a_hold(self):
+        ledger = self.ledger()
+        self.finished(ledger, "B")
+        ledger.apply(self.failed_run("A"))
+        self.assertEqual(self.starts(ledger), [True, False])
+
+    def test_a_partial_redeploy_is_followed_by_another(self):
+        ledger = self.ledger()
+        ledger.run_deploy = lambda step: step["log"]
+        for started_by in ("merge", "recovery", "recovery"):
+            ledger.apply(self.stopped_run("B", FUNCTION_OUT + ERROR, started_by=started_by))
+            self.assertEqual(ledger.lines["B"]["state"], "Partial")
+            self.assertEqual(ledger.recovery("B")["starts"], True)
+
+    def test_a_skipped_shared_recovery_is_not_started_again_for_any_commit(self):
+        ledger = self.ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.failed_run("B"))
+        ledger.apply({"start": {"for": "B"}})
+        ledger.apply({"merge": "C"})
+        ledger.apply(self.superseded_run("B", started_by="recovery"))
+        ledger.under_way.clear()
+        self.assertEqual(self.starts(ledger), [False, False])
+
+    def test_every_reason_is_reported(self):
+        ledger = self.ledger()
+        ledger.make_due("A", classify.REDEPLOY, {"cause": {"checks_still_fail": True, "change_at_fault": True}})
+        ledger.apply({"switch": "off"})
+        self.assertEqual(ledger.recovery("A")["reasons"], [
+            "a redeploy is due", "deploys are switched off", "a fix comes first: the checks still fail",
+            "a fix comes first: the change caused the failure", "a run of the latest main is under way"])
+        ledger.under_way.clear()
+        ledger.deployed["B"] = ledger.now + 1
+        ledger.set_line("B", classify.delivered_line("B"))
+        self.assertEqual(ledger.recovery("A")["reasons"][:2], [
+            "a run of the latest main has deployed it since", "the latest main is already recorded as delivered"])
+
+    def test_recovery_waits_for_a_run_under_way(self):
+        ledger = self.ledger()
+        ledger.make_due("A", classify.REDEPLOY, {})
+        self.assertFalse(ledger.recovery("A")["starts"])
+        ledger.under_way.clear()
+        self.assertTrue(ledger.recovery("A")["starts"])
+        ledger.apply({"switch": "off"})
+        self.assertFalse(ledger.recovery("A")["starts"])
+
+    def test_starting_a_recovery_that_is_not_due_is_an_error(self):
+        with self.assertRaises(classify.FixtureError):
+            self.ledger().apply({"start": {"for": "A", "by": "recovery"}})
+
+
+class ServerTest(unittest.TestCase):
+    def test_static_server(self):
+        with tempfile.TemporaryDirectory() as root:
+            scratch = run.Site(root)
+            with run.static_server(root) as url:
+                self.assertEqual(set(run.check_server(scratch, url).values()), {True})
+                with self.subTest("outside the public folder"):
+                    home = classify.fetch(url + "/", 2)
+                    self.assertEqual(classify.fetch(url + "/%2e%2e/firebase.json", 2), home)
+
+    def test_globs(self):
+        for path, glob, expected in ((".a", "**/.*", True), ("b/.a", "**/.*", True), ("a.txt", "**/.*", False),
+                                     ("node_modules/x/y", "**/node_modules/**", True), ("any/thing", "**", True),
+                                     ("robots.txt", "/robots.txt", True), ("robotsxtxt", "/robots.txt", False)):
+            with self.subTest(path=path, glob=glob):
+                self.assertEqual(serve.matches(path, [glob]), expected)
+
+
+class FixtureTest(unittest.TestCase):
+    def test_ids_logs_and_marks(self):
+        folder = os.path.dirname(HERE)
+        logs = classify.load_json(os.path.join(folder, "logs.json"))
+        for name, log in logs.items():
+            self.assertEqual(log["shape"], "assumed", name)
+            for line in log["lines"] or []:
+                self.assertTrue(line.get("shape") == "assumed" or line.get("source"), line)
+        used = set()
+        for number in range(1, 52):
+            name = "S%02d" % number
+            scenario = classify.load_json(os.path.join(folder, "scenarios", name + ".json"))
+            self.assertEqual(scenario["id"], name)
+            text = json.dumps(scenario)
+            used |= {log for log in logs if '"log": "%s"' % log in text}
+        self.assertEqual(used, set(logs))
+
+
+if __name__ == "__main__":
+    unittest.main()

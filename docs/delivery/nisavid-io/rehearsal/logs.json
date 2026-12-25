@@ -1,0 +1,121 @@
+{
+ "finished": {
+  "shows": "Both parts went out.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "i  functions: updating Node.js 22 (2nd Gen) function contact(us-central1)...", "source": "src/deploy/functions/release/fabricator.ts#L1217-L1227"},
+   {"text": "✔  functions[contact(us-central1)] Successful update operation.", "source": "src/deploy/functions/release/fabricator.ts#L1242"},
+   {"text": "i  hosting[demo-site]: releasing new version...", "source": "src/deploy/hosting/release.ts#L47"},
+   {"text": "✔  hosting[demo-site]: release complete", "source": "src/deploy/hosting/release.ts#L65"},
+   {"text": "✔  Deploy complete!", "source": "src/deploy/index.ts#L274-L276"}
+  ]
+ },
+ "finished-function-unchanged": {
+  "shows": "The function had nothing to send.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Skipped (No changes detected)", "source": "src/deploy/functions/release/fabricator.ts#L1240"},
+   {"text": "i  hosting[demo-site]: releasing new version...", "source": "src/deploy/hosting/release.ts#L47"},
+   {"text": "✔  hosting[demo-site]: release complete", "source": "src/deploy/hosting/release.ts#L65"},
+   {"text": "✔  Deploy complete!", "source": "src/deploy/index.ts#L274-L276"}
+  ]
+ },
+ "neither-out": {
+  "shows": "Neither part went out.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "=== Deploying to 'demo-delivery-rehearsal'...", "source": "src/deploy/index.ts#L233"},
+   {"text": "i  deploying functions, hosting", "source": "src/deploy/index.ts#L236"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "function-nothing-pages-not-out": {
+  "shows": "The function had nothing to send; the pages did not go out.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Skipped (No changes detected)", "source": "src/deploy/functions/release/fabricator.ts#L1240"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "both-nothing": {
+  "shows": "Both had nothing to send. The tool has no such line for the pages.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Skipped (No changes detected)", "source": "src/deploy/functions/release/fabricator.ts#L1240"},
+   {"text": "✔  hosting[demo-site]: Skipped (No changes detected)", "shape": "assumed"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "function-out-pages-not-out": {
+  "shows": "The function went out; the pages did not.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Successful update operation.", "source": "src/deploy/functions/release/fabricator.ts#L1242"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "pages-out-function-not-out": {
+  "shows": "The pages went out; the function did not. The tool's own order rules this out.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "i  hosting[demo-site]: releasing new version...", "source": "src/deploy/hosting/release.ts#L47"},
+   {"text": "✔  hosting[demo-site]: release complete", "source": "src/deploy/hosting/release.ts#L65"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "function-out-pages-not-named": {
+  "shows": "The function went out; the pages' release began and is not accounted for.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Successful update operation.", "source": "src/deploy/functions/release/fabricator.ts#L1242"},
+   {"text": "i  hosting[demo-site]: releasing new version...", "source": "src/deploy/hosting/release.ts#L47"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "function-not-named-pages-not-out": {
+  "shows": "The function's update began and is not accounted for; the pages did not go out.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "i  functions: updating Node.js 22 (2nd Gen) function contact(us-central1)...", "source": "src/deploy/functions/release/fabricator.ts#L1217-L1227"},
+   {"text": "Error: There was an error deploying functions", "source": "src/logError.ts#L21, src/deploy/functions/release/index.ts#L161"}
+  ]
+ },
+ "function-nothing-pages-not-named": {
+  "shows": "The function had nothing to send; the pages' release began and is not accounted for.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Skipped (No changes detected)", "source": "src/deploy/functions/release/fabricator.ts#L1240"},
+   {"text": "i  hosting[demo-site]: releasing new version...", "source": "src/deploy/hosting/release.ts#L47"},
+   {"text": "Error: the deploy could not go on", "shape": "assumed", "note": "only the \"Error:\" prefix is from src/logError.ts#L21"}
+  ]
+ },
+ "no-part-named": {
+  "shows": "Ends early, without the tool's error line. It names no part's outcome.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "=== Deploying to 'demo-delivery-rehearsal'...", "source": "src/deploy/index.ts#L233"},
+   {"text": "i  deploying functions, hosting", "source": "src/deploy/index.ts#L236"}
+  ]
+ },
+ "missing": {
+  "shows": "No log can be read.",
+  "shape": "assumed",
+  "lines": null
+ },
+ "both-out": {
+  "shows": "Both parts went out, and then the step stopped.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Successful update operation.", "source": "src/deploy/functions/release/fabricator.ts#L1242"},
+   {"text": "✔  hosting[demo-site]: release complete", "source": "src/deploy/hosting/release.ts#L65"}
+  ]
+ },
+ "function-nothing-pages-out": {
+  "shows": "The function had nothing to send; the pages went out; then the step stopped.",
+  "shape": "assumed",
+  "lines": [
+   {"text": "✔  functions[contact(us-central1)] Skipped (No changes detected)", "source": "src/deploy/functions/release/fabricator.ts#L1240"},
+   {"text": "✔  hosting[demo-site]: release complete", "source": "src/deploy/hosting/release.ts#L65"}
+  ]
+ }
+}

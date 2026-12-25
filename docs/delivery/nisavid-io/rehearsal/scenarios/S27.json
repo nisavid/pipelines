@@ -1,0 +1,31 @@
+{
+ "id": "S27",
+ "title": "Superseded",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 25, "merge": "B"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Skip commits superseded on main", "conclusion": "success", "newer_commit_on_main": true}]}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 25, "merge": "B"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Skip commits superseded on main", "conclusion": "failure", "newer_commit_on_main": true}]}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 25, "merge": "B"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": []}}}
+   ]
+  }
+ ]
+}

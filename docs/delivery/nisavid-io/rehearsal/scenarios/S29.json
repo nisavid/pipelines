@@ -1,0 +1,15 @@
+{
+ "id": "S29",
+ "title": "Superseded and switched off together",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 10, "merge": "B"},
+    {"at": 12, "switch": "off"},
+    {"at": 20, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}}}
+   ]
+  }
+ ]
+}

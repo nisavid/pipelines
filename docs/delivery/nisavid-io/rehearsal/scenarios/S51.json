@@ -1,0 +1,42 @@
+{
+ "id": "S51",
+ "title": "Uncertain latest main, then a later deploy is confirmed",
+ "extra": true,
+ "comment": "INPUTS: A's run failed before its deploy. B landed on main, and B's deploy to the live site stopped. The log of that deploy names no part, so that commit is uncertain. A later deploy then finished without error: (a) a run of B that someone asked for, whose own check read B; (b) C's run, whose own check read C; or (c) C's run, whose own check got no usable reply, before a later read named C.",
+ "commits": {"A": [], "B": ["A"], "C": ["B"]},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 80, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 60, "merge": "C"},
+    {"at": 80, "run": {"commit": "C", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "C"}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 60, "merge": "C"},
+    {"at": 80, "run": {"commit": "C", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 90, "read": {"serves": "C"}}
+   ]
+  }
+ ]
+}

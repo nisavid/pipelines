@@ -1,0 +1,13 @@
+{
+ "id": "S03",
+ "title": "Failed, checks failed because of the change",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 10, "run": {"commit": "A", "checks": {"conclusion": "failure", "step": "Test Elm"}, "cause": {"change_at_fault": true, "checks_still_fail": true}}}
+   ]
+  }
+ ]
+}

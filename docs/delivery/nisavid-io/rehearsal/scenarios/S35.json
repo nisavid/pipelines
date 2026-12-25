@@ -1,0 +1,14 @@
+{
+ "id": "S35",
+ "title": "Rolled back, older commit served",
+ "commits": {"X": [], "A": ["X"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "read": {"serves": "X"}}
+   ]
+  }
+ ]
+}

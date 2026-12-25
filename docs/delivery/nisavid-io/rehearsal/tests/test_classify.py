@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -330,6 +331,98 @@ class LedgerTest(unittest.TestCase):
         ledger.under_way.clear()
         self.assertEqual(self.starts(ledger), [False, False])
 
+    def reading_ledger(self, **extra):
+        """A ledger whose reads give what an event's "serves" says, without a server."""
+        def read_revision(serves, _timeout):
+            if serves == "error":
+                return {"kind": "no reply", "reason": serves}
+            return {"kind": serves} if serves == "home page" else {"kind": "commit", "id": classify.commit_id(serves)}
+
+        patcher = mock.patch.object(classify, "read_revision", read_revision)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        ledger = self.ledger(**extra)
+        ledger.recorded = "X"
+        ledger.stage, ledger.run_deploy = lambda event: event["serves"], lambda step: step.get("log")
+        return ledger
+
+    def finished_run(self, commit, serves):
+        step = {"name": classify.DEPLOY_STEP, "conclusion": "success"}
+        return self.run_event(commit, [step], own_check={"serves": serves})
+
+    def failed_checks(self, commit):
+        """The commit's checks fail because of the commit."""
+        return {"run": {"commit": commit, "checks": {"conclusion": "failure", "step": "Test"},
+                        "cause": {"checks_still_fail": True, "change_at_fault": True}}}
+
+    def test_a_later_run_never_undoes_a_recorded_delivery(self):
+        for later, site in ((self.finished_run("B", "error"), "the site serves B"),
+                            (self.finished_run("B", "X"), "Differs"),
+                            (self.finished_run("B", "home page"), "no revision file"),
+                            (self.stopped_run("B", ""), "the site serves B"),
+                            (self.failed_run("B"), "the site serves B")):
+            with self.subTest(later=later):
+                ledger = self.reading_ledger()
+                ledger.apply(self.finished_run("B", "B"))
+                ledger.apply(later)
+                self.assertEqual((ledger.lines["B"]["state"], ledger.recorded), ("Delivered", "B"))
+                self.assertFalse(ledger.run_summaries[-1]["on_commit"])
+                self.assertIn(site, " ".join(ledger.site["lines"]) or ledger.site["detail"])
+                ledger.apply({"read": {"serves": "X"}})
+                self.assertEqual(ledger.lines["B"]["state"], "Delivered")
+                self.assertEqual(ledger.site["lines"], [
+                    "Differs: the site serves X, last recorded delivery was B"])
+                self.assertEqual(self.starts(ledger), [False, False])
+
+    def test_deployed_since_counts_from_the_run_and_not_from_the_read_that_settled_the_line(self):
+        ledger = self.reading_ledger()
+        for commit in "AB":
+            ledger.apply(self.finished_run(commit, "error"))
+        ledger.apply({"read": {"serves": "X", "after_deploy_of": "B"}})
+        self.assertEqual(self.states(ledger), ["Not delivered", "Uncertain"])
+        self.assertEqual(self.starts(ledger), [False, False])
+        ledger.apply({"read": {"serves": "X"}})
+        self.assertEqual(self.states(ledger), ["Not delivered", "Not delivered"])
+        self.assertEqual(self.starts(ledger), [False, True])
+
+    def test_an_older_redeploy_waits_while_the_latest_main_needs_a_fix(self):
+        ledger = self.ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.failed_checks("B"))
+        self.assertEqual(self.starts(ledger), [False, False])
+        self.assertIn("a fix comes first: the checks still fail", ledger.recovery("A")["reasons"])
+
+    def test_no_recovery_for_a_commit_that_a_later_one_delivered(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply({"merge": "C"})
+        ledger.apply(self.failed_run("C"))
+        self.assertEqual(self.starts(ledger, "ABC"), [False, False, True])
+        self.assertEqual(ledger.recovery("A")["recovery"], "None")
+
+    def test_an_id_that_git_does_not_know_is_a_read_of_a_commit_that_contains_nothing(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply({"read": {"serves": "unknown"}})
+        self.assertEqual(ledger.site["lines"], [
+            "Differs: the site serves %s, last recorded delivery was B" % classify.commit_id("unknown")])
+        ledger = self.reading_ledger()
+        ledger.apply(self.finished_run("B", "unknown"))
+        self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
+        ledger.apply({"read": {"serves": "unknown"}})
+        self.assertEqual((ledger.lines["B"]["state"], self.starts(ledger)), ("Not delivered", [False, True]))
+
+    def test_the_newest_of_an_unconfirmed_and_a_stopped_deploy_decides_the_hold(self):
+        unconfirmed, stopped = self.finished_run("B", "error"), self.stopped_run("B", "")
+        for runs, start in (((unconfirmed, stopped), False), ((stopped, unconfirmed), True)):
+            with self.subTest(start=start):
+                ledger = self.reading_ledger()
+                for event in (*runs, self.failed_run("A")):
+                    ledger.apply(event)
+                self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
+                self.assertEqual(self.starts(ledger), [start, False])
+
     def test_every_reason_is_reported(self):
         ledger = self.ledger()
         ledger.make_due("A", classify.REDEPLOY, {"cause": {"checks_still_fail": True, "change_at_fault": True}})
@@ -384,7 +477,7 @@ class FixtureTest(unittest.TestCase):
             for line in log["lines"] or []:
                 self.assertTrue(line.get("shape") == "assumed" or line.get("source"), line)
         used = set()
-        for number in range(1, 52):
+        for number in range(1, 56):
             name = "S%02d" % number
             scenario = classify.load_json(os.path.join(folder, "scenarios", name + ".json"))
             self.assertEqual(scenario["id"], name)

@@ -7,17 +7,14 @@ content of the reply counts. The fixture field that tells the rehearsal what to
 serve ("serves") is never used here to decide anything.
 """
 
-import argparse
 import hashlib
 import http.client
 import itertools
 import json
-import os
 import re
 import urllib.error
 import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 REVISION_FILE = "revision.txt"
 DEPLOY_STEP = "Deploy Hosting and Functions"
 SKIP_STEP = "Skip commits superseded on main"
@@ -188,7 +185,8 @@ class Ledger:
     # git history
 
     def contains(self, commit, other):
-        return commit == other or any(self.contains(parent, other) for parent in self.parents[commit])
+        """A commit that git does not know has no parents here, so it contains nothing but itself."""
+        return commit == other or any(self.contains(parent, other) for parent in self.parents.get(commit, ()))
 
     def is_reverted_in(self, commit, served):
         reverter = self.reverted_by.get(commit)
@@ -199,7 +197,7 @@ class Ledger:
     def apply(self, event):
         self.now += 1
         self.clock = event.get("at", self.clock)
-        for kind in ("merge", "push", "switch", "start", "run", "read"):
+        for kind in ("merge", "switch", "start", "run", "read"):
             if kind in event:
                 getattr(self, "on_" + kind)(event[kind])
                 return kind
@@ -209,10 +207,6 @@ class Ledger:
         self.main.append(commit)
         self.under_way.add(commit)
         self.lag_start[commit] = self.clock
-
-    def on_push(self, commit):
-        """A commit pushed without a pull request: its push starts its run now."""
-        self.on_merge(commit)
 
     def on_switch(self, value):
         self.switched_on = value == "on"
@@ -239,7 +233,8 @@ class Ledger:
         previous = self.lines.get(commit)
         recorded = previous is not None and previous["state"] in (DELIVERED, UNCERTAIN)
         skipped = line["state"] in (OFF, SUPERSEDED)
-        kept = previous is not None and (skipped or (recorded and not line["finished"]))
+        kept = previous is not None and (skipped or previous["state"] == DELIVERED
+                                         or (previous["state"] == UNCERTAIN and not line["finished"]))
         self.run_summaries.append({"commit": commit, "state": line["state"], "lines": line["lines"],
                                    "templates": line["templates"], "detail": line["detail"], "on_commit": not kept})
         if kept:
@@ -251,7 +246,7 @@ class Ledger:
             self.stopped_uncertain[commit] = line["state"] == UNCERTAIN and not line["finished"]
         self.bring_recovery(commit, line["state"], run)
         if read:
-            self.after_read(read, own=commit)
+            self.after_read(read, own=commit, confirmed=line["state"] == DELIVERED)
 
     def bring_recovery(self, commit, state, run):
         """What a run's own outcome makes due. A line that stays on the commit does not hold it back."""
@@ -270,7 +265,7 @@ class Ledger:
         """A skipped recovery run is not started again, for any commit that its one deploy was to serve."""
         began = self.started[-1]["at_event"] if self.started else self.now
         for commit, due in self.due.items():
-            served = [kind for kind in due if due[kind]["since"] < began]
+            served = [kind for kind in due if due[kind]["at_event"] < began]
             for kind in served:
                 del due[kind]
             if served:
@@ -343,9 +338,8 @@ class Ledger:
         base_url = self.stage(event)
         for _attempt in range(self.attempts if until else 1):
             read = read_revision(base_url, self.timeout)
-            read["commit"] = self.names.get(read.get("id"))
-            if read["kind"] == "commit" and read["commit"] is None:
-                read = {"kind": "other content"}  # a commit id that is not in this history
+            if read["kind"] == "commit":  # an id that is not in this history is still a read
+                read["commit"] = self.names.get(read["id"], read["id"])
             if until and read.get("commit") and self.contains(read["commit"], until):
                 break
         self.reads.append({"event": self.now, "got": describe(read)})
@@ -353,9 +347,10 @@ class Ledger:
 
     # what a read changes
 
-    def after_read(self, read, own=None, just_deployed=None):
+    def after_read(self, read, own=None, just_deployed=None, confirmed=False):
+        """own is the commit whose run made the read, and confirmed says whether that read confirmed its deploy."""
         served, recorded, new = read.get("commit"), self.recorded, []
-        if own and self.lines[own]["state"] == DELIVERED:
+        if confirmed:
             new.append(own)
         if served:
             self.see_served(served, own)
@@ -456,7 +451,9 @@ class Ledger:
         self.due.get(commit, {}).pop(REDEPLOY, None)
 
     def make_due(self, commit, kind, run):
-        self.due.setdefault(commit, {})[kind] = {"since": self.now, "cause": run.get("cause", {})}
+        """A redeploy counts from the run that gave the commit its line, and a catch-up from the skipped run."""
+        since = self.line_run.get(commit, self.now) if kind == REDEPLOY else self.now
+        self.due.setdefault(commit, {})[kind] = {"since": since, "at_event": self.now, "cause": run.get("cause", {})}
 
     def recovery(self, commit):
         """What the delivery agent does now on account of this commit, with every reason that holds."""
@@ -468,16 +465,21 @@ class Ledger:
         if not due:
             return answer(NONE, False, [self.why_nothing_is_due(commit)])
         latest = self.main[-1]
-        settled = []  # these leave nothing to start
+        delivered = []  # these leave nothing to start
+        if commit != latest and self.lines.get(commit, {}).get("state") == DELIVERED:
+            delivered.append("the commit is already recorded as delivered")
+        if self.carried_by(commit)[0]:
+            delivered.append("a later commit that contains it is recorded as delivered")
         if self.lines.get(latest, {}).get("state") == DELIVERED:
-            settled.append("the latest main is already recorded as delivered")
+            delivered.append("the latest main is already recorded as delivered")
         is_open = {kind for kind in due if self.deployed.get(latest, 0) <= due[kind]["since"]}
-        if is_open != set(due):
-            settled.insert(0, "a run of the latest main has deployed it since")
+        settled = delivered if is_open == set(due) else ["a run of the latest main has deployed it since"] + delivered
         waits = []    # these hold back a recovery that is due
         if not self.switched_on:
             waits.append("deploys are switched off")
+        # Every recovery deploys the latest main, so what its own runs still need counts too.
         causes = [due[kind]["cause"] for kind in is_open or due]
+        causes += [entry["cause"] for entry in self.due.get(latest, {}).values()]
         if any(cause.get("checks_still_fail") for cause in causes):
             waits.append("a fix comes first: the checks still fail")
         if any(cause.get("change_at_fault") for cause in causes):
@@ -487,7 +489,7 @@ class Ledger:
         held = self.is_held(latest)
         if held:
             waits.append("the latest main is uncertain after a stopped deploy")
-        if not is_open or self.lines.get(latest, {}).get("state") == DELIVERED:
+        if not is_open or delivered:
             return answer(NONE, False, settled + waits)
         called_for = ["a catch-up is due" if kind == CATCH_UP else "a redeploy is due"
                       for kind in (REDEPLOY, CATCH_UP) if kind in is_open]
@@ -579,24 +581,3 @@ def classify_case(scenario, case, stage, run_deploy, timeout=10):
 def load_json(path):
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
-
-
-def log_text(log):
-    """The text of a log fixture, or None for a log that is missing."""
-    return None if log["lines"] is None else "".join(line["text"] + "\n" for line in log["lines"])
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("fixture")
-    parser.add_argument("--base-url", required=True, help="every read of the scenario goes to this site as it is")
-    parser.add_argument("--logs", default=os.path.join(HERE, "logs.json"))
-    args = parser.parse_args()
-    scenario, logs = load_json(args.fixture), load_json(args.logs)
-    rows = [classify_case(scenario, case, lambda _event: args.base_url, lambda step: log_text(logs[step["log"]]))
-            for case in scenario["cases"]]
-    print(json.dumps(rows, indent=2))
-
-
-if __name__ == "__main__":
-    main()

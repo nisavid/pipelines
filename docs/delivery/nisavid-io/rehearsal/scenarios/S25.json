@@ -2,7 +2,6 @@
  "id": "S25",
  "title": "Later change reverts this one",
  "commits": {"A": [], "B": ["A"]},
- "reverted_by": {"A": "B"},
  "cases": [
   {
    "case": "A uncertain",

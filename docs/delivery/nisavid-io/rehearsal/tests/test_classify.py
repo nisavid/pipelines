@@ -401,30 +401,23 @@ class LedgerTest(unittest.TestCase):
                     self.assertEqual(ledger.lines["A"]["lines"], ["Delivered: the site serves B"])
                     self.assertFalse(ledger.lags["A"]["carried"])
                     self.assertEqual(self.starts(ledger), [False, False])
-        ledger = self.reading_ledger(reverted_by={"A": "B"})
+        ledger = self.reading_ledger()
         ledger.apply(self.finished_run("B", "B"))
         ledger.apply(self.finished_run("A", "error"))
-        self.assertEqual(self.states(ledger), ["Uncertain", "Delivered"])  # point 9
+        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])  # point 9: a revert does not stop it
 
-    def test_a_later_delivery_settles_no_change_that_the_commit_it_names_reverts(self):
+    def test_a_later_delivery_settles_a_change_that_the_commit_it_names_reverts(self):
         unread = [self.finished_run(commit, "error") for commit in "AB"]
-        for order in (["B", "C", "A"], ["A", "B", "C"], ["B", "A", "C"]):  # C reverts A, and B's line names C
+        for order in (["B", "C", "A"], ["A", "B", "C"], ["B", "A", "C"]):  # C reverts A: git history decides (point 9)
             with self.subTest(order=order):
                 runs = {"A": unread[0], "B": unread[1], "C": self.finished_run("C", "C")}
-                ledger = self.reading_ledger("ABC", reverted_by={"A": "C"})
+                ledger = self.reading_ledger("ABC")
                 for commit in order:
                     ledger.apply(runs[commit])
-                self.assertEqual(self.states(ledger, "ABC"), ["Uncertain", "Delivered", "Delivered"])
+                self.assertEqual(self.states(ledger, "ABC"), ["Delivered", "Delivered", "Delivered"])
+                self.assertEqual(ledger.lines["A"]["lines"], ["Delivered: the site serves C"])
                 self.assertEqual(ledger.lines["B"]["lines"], ["Delivered: the site serves C"])
-                self.assertEqual(ledger.record("A")["state"], "Undecided")
-                self.assertIn("C reverts this change", ledger.record("A")["detail"])
                 self.assertEqual(self.starts(ledger, "ABC"), [False] * 3)
-        commits = {"X": [], "A": ["X"], "B": ["A"], "C": ["B"], "D": ["C"]}
-        ledger = self.reading_ledger("ABCD", commits=commits, reverted_by={"A": "D"})
-        for event in (self.finished_run("C", "C"), self.finished_run("D", "D"), self.finished_run("B", "D"), unread[0]):
-            ledger.apply(event)
-        self.assertEqual(ledger.lines["B"]["lines"], ["Delivered: the site serves D"])
-        self.assertEqual(ledger.lines["A"]["lines"], ["Delivered: the site serves C"])  # before the revert
 
     def test_deployed_since_counts_from_the_run_and_not_from_the_read_that_settled_the_line(self):
         ledger = self.reading_ledger()
@@ -626,7 +619,7 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(ledger.lags.get("A"), {"minutes": 7, "carried": True, "ended_by": "the run's own check"})
 
     def test_the_last_recorded_delivery_never_moves_to_an_older_commit(self):
-        ledger = self.reading_ledger(reverted_by={"A": "B"})
+        ledger = self.reading_ledger()
         ledger.apply(self.finished_run("A", "error"))
         ledger.apply(self.finished_run("B", "B"))
         for _read in range(2):

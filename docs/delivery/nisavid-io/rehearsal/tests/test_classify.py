@@ -614,6 +614,22 @@ class LedgerTest(unittest.TestCase):
         ledger.apply({"at": 9, **self.superseded_run("A")})
         self.assertEqual(ledger.lags.get("A"), {"minutes": 7, "carried": True, "ended_by": "the run's own check"})
 
+    def test_a_later_delivery_carries_an_uncertain_or_superseded_change_that_it_reverts(self):
+        """Point 9: S25. B reverts A and is delivered; git history alone makes A delivered."""
+        ledger = self.reading_ledger()
+        ledger.apply({"at": 0, **self.finished_run("A", "error")})
+        ledger.apply({"at": 70, **self.finished_run("B", "B")})
+        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])
+        self.assertEqual(ledger.lags["A"], {"minutes": 70, "carried": False, "ended_by": "the run's own check"})
+        self.assertEqual(self.starts(ledger), [False, False])
+        ledger = self.reading_ledger()
+        ledger.apply({"at": 0, **self.superseded_run("A")})
+        ledger.apply({"at": 60, **self.finished_run("B", "B")})
+        record = ledger.record("A")
+        self.assertEqual(record["state"], "Superseded, delivered by a later commit (B)")
+        self.assertEqual(ledger.lags["A"], {"minutes": 60, "carried": True, "ended_by": "the run's own check"})
+        self.assertEqual(self.starts(ledger), [False, False])
+
     def test_the_last_recorded_delivery_never_moves_to_an_older_commit(self):
         ledger = self.reading_ledger()
         ledger.apply(self.finished_run("A", "error"))

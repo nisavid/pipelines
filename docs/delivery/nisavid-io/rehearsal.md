@@ -61,7 +61,7 @@ python3 -I -B docs/delivery/nisavid-io/rehearsal/compare.py docs/delivery/nisavi
 
 ## Recorded runs
 
-- **Unit tests:** `Ran 67 tests in 1.405s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
+- **Unit tests:** `Ran 68 tests in 1.275s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
 - **Static server:** `57 scenarios, 147 cases. Scenarios by server: no read in the scenario 22, no reply 20, static server 34`. A scenario that uses two servers counts twice.
 - **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. Every case equals its case in the static run in every field, apart from the name of the server. The scenario table below holds for both runs, except the S25 row: the emulator run predates the change that settled point 9, and the S25 row comes from the static run only.
 - **What the emulator served:** where the revision file is absent, and for an unknown path, it served the home page. It served the revision file where there is one, and `robots.txt` with its own content. It also served a dot-named file, which the static server does not.

@@ -22,7 +22,7 @@ PARTS = ("function", "pages")
 
 DELIVERED, FAILED, PARTIAL, UNCERTAIN = "Delivered", "Failed", "Partial", "Uncertain"
 SUPERSEDED, WAITING, OFF = "Superseded", "Cancelled while waiting", "Switched off"
-NOT_DELIVERED, UNDECIDED, NO_RECORD = "Not delivered", "Undecided", "No record"
+NOT_DELIVERED, NO_RECORD = "Not delivered", "No record"
 
 OUT, NOT_OUT, NOTHING, NOT_NAMED = "went out", "did not go out", "nothing to send", "not named"
 
@@ -167,7 +167,6 @@ class Ledger:
     def __init__(self, scenario, case, stage, run_deploy, timeout=10, attempts=2):
         self.parents = scenario["commits"]
         self.names = {commit_id(name): name for name in self.parents}
-        self.reverted_by = scenario.get("reverted_by", {})
         self.recorded = case.get("last_recorded_delivery")
         self.stage, self.run_deploy, self.timeout, self.attempts = stage, run_deploy, timeout, attempts
         self.now = 0                 # number of the event
@@ -179,7 +178,6 @@ class Ledger:
         self.lags = {}
         self.lines = {}              # commit: its newest line
         self.line_run = {}           # commit: event number of the run that wrote its line
-        self.undecided = {}          # commit: what point 9 leaves open
         self.stopped_uncertain = {}  # commit: whether its newest run that was not skipped stopped as uncertain
         self.handed_over = set()     # commits whose recovery run was skipped because of a newer commit
         self.under_way = {}          # run that has not ended, as run_key names it: whether its deploy has finished
@@ -198,10 +196,6 @@ class Ledger:
     def contains(self, commit, other):
         """A commit that git does not know has no parents here, so it contains nothing but itself."""
         return commit == other or any(self.contains(parent, other) for parent in self.parents.get(commit, ()))
-
-    def is_reverted_in(self, commit, served):
-        reverter = self.reverted_by.get(commit)
-        return reverter is not None and self.contains(served, reverter)
 
     # events
 
@@ -403,14 +397,12 @@ class Ledger:
 
     def settle_by_recorded_delivery(self, commit):
         """A later delivery settles an uncertain commit, whichever line came first. Both lines name one commit."""
-        carrier, _is_open = self.carried_by(commit)
+        carrier = self.carried_by(commit)
         if carrier and self.lines[commit]["state"] == UNCERTAIN:
             return self.settle_delivered(commit, self.lines[carrier]["served"])
         return []
 
     def settle_delivered(self, commit, served):
-        if self.is_reverted_in(commit, served):
-            return []  # point 9: see carried_by
         self.set_line(commit, delivered_line(served, "Uncertain, settled as delivered"))
         return [commit]
 
@@ -431,7 +423,7 @@ class Ledger:
     def see_served(self, served, own):
         """Keep the first read that showed each commit served. It ends the lag, whenever that is written."""
         for commit in self.main:
-            if self.contains(served, commit) and not self.is_reverted_in(commit, served):
+            if self.contains(served, commit):
                 self.first_served.setdefault(commit, {
                     "at": self.clock, "ended_by": "the run's own check" if own else "a later read"})
 
@@ -441,8 +433,8 @@ class Ledger:
             if commit in self.lags or commit not in self.lag_start or commit not in self.first_served:
                 continue
             by_own_line = self.lines.get(commit, {}).get("state") == DELIVERED
-            carrier, is_open = self.carried_by(commit)
-            if not by_own_line and (carrier is None or is_open):
+            carrier = self.carried_by(commit)
+            if not by_own_line and carrier is None:
                 continue
             read = self.first_served[commit]
             self.lags[commit] = {"minutes": read["at"] - self.lag_start[commit], "carried": not by_own_line,
@@ -537,7 +529,7 @@ class Ledger:
         if kind == REDEPLOY:
             if commit != latest and self.lines.get(commit, {}).get("state") == DELIVERED:
                 reasons.append("the commit is already recorded as delivered")
-            if self.carried_by(commit)[0]:
+            if self.carried_by(commit):
                 reasons.append("a later commit that contains it is recorded as delivered")
         if self.lines.get(latest, {}).get("state") == DELIVERED:
             reasons.append("the latest main is already recorded as delivered")
@@ -555,29 +547,22 @@ class Ledger:
                 }.get(self.lines.get(commit, {}).get("state"), "nothing calls for one")
 
     def carried_by(self, commit):
-        """The later delivered commit that contains this one, and whether point 9 leaves that open: it does if every
-        such commit's line names a commit that contains the revert."""
+        """The first later delivered commit that contains this one. Point 9: a revert does not stop it, because
+        containing is decided by git history alone."""
         line = self.lines.get(commit)
         if line is None or line["state"] == DELIVERED:
-            return None, False
-        carriers = [later for later in self.main[self.main.index(commit) + 1:]
-                    if self.lines.get(later, {}).get("state") == DELIVERED and self.contains(later, commit)]
-        for later in carriers:
-            if not self.is_reverted_in(commit, self.lines[later]["served"]):
-                return later, False
-        return (carriers[0], True) if carriers else (None, False)
+            return None
+        for later in self.main[self.main.index(commit) + 1:]:
+            if self.lines.get(later, {}).get("state") == DELIVERED and self.contains(later, commit):
+                return later
+        return None
 
     def record(self, commit):
         """The record of one commit as it stands."""
         line = self.lines.get(commit) or make_line(NO_RECORD, None, [])
-        carrier, is_open = self.carried_by(commit)
+        carrier = self.carried_by(commit)
         state, detail, rules = line["state"], line["detail"], list(self.rules.get(commit, []))
-        if is_open:
-            state = UNDECIDED
-            detail = "; ".join(filter(None, [detail, "point 9 of the plan: %s reverts this change and is delivered, "
-                                             "so whether it counts as delivered is open" % self.reverted_by[commit]]))
-            rules.append("Reverted change")
-        elif carrier:
+        if carrier:
             state += ", delivered by a later commit (%s)" % carrier
             if line["state"] != SUPERSEDED:
                 rules.append("Earlier line, later delivery")

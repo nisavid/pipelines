@@ -61,9 +61,9 @@ python3 -I -B docs/delivery/nisavid-io/rehearsal/compare.py docs/delivery/nisavi
 
 ## Recorded runs
 
-- **Unit tests:** `Ran 67 tests in 1.405s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
+- **Unit tests:** `Ran 68 tests in 1.275s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
 - **Static server:** `57 scenarios, 147 cases. Scenarios by server: no read in the scenario 22, no reply 20, static server 34`. A scenario that uses two servers counts twice.
-- **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. Every case equals its case in the static run in every field, apart from the name of the server. The scenario table below holds for both runs.
+- **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. It predates the change that settled point 9. Every case, the two of S25 included, equals its case in the static run made at that time in every field, apart from the name of the server. The static run recorded above is later, and only it has the settled S25 outcome. The scenario table below holds for both runs, except the S25 row, which holds for the static run.
 - **What the emulator served:** where the revision file is absent, and for an unknown path, it served the home page. It served the revision file where there is one, and `robots.txt` with its own content. It also served a dot-named file, which the static server does not.
 - **What the emulator tried to reach:** it tried to fetch its message of the day and its remote config, and failed because it had no network. It used no credentials and asked for no sign-in.
 - **Comparison by wording:** `compare.py`, run as shown above on the output of the emulator run, printed `MATCH 17, MISMATCH 68, UNDECIDED 25, EXTRA 37` and exited with 1. The 37 are the cases of S41 to S57.
@@ -106,7 +106,7 @@ The third column says how the state was produced:
 | S22 | Uncertain, settled as not delivered by a later read that names X | Site read; no-reply port after S15; stub log | "Not delivered", followed by the commit the site serves. Recovery: redeploy, starts. |
 | S23 | Uncertain, and a later read (a) fails or (b) gets the home page | No-reply port; in (b) also a site read; stub log | A stays "Uncertain: not claimed as delivered". Whoever asked is told (a) "Site not read: error" or (b) "no revision file". Recovery: none. |
 | S24 | Uncertain after a stopped deploy, and a later read names (a) A or (b) X | Site read; stopped-deploy log, assumed shape | A stays "Uncertain: not claimed as delivered", with no lag. Recovery: none. |
-| S25 | B reverts A and is delivered, when A is uncertain or superseded | Site read; no-reply port where A is uncertain; stub log | A keeps its earlier line. Whether A counts as delivered is undecided (point 9 of the plan). Recovery: none. |
+| S25 | B reverts A and is delivered, when A is uncertain or superseded | Site read; no-reply port where A is uncertain; stub log | A counts as delivered by git history (point 9 of the plan, settled by Ivan): an uncertain A is settled as "Delivered: the site serves B", and a superseded A keeps its line and shows that B delivered it. Recovery: none. |
 | S26 | Deployed before the revision file existed | Site read; stub log | No line and no lag. Whoever asked is told "no revision file". Recovery: none. |
 | S27 | Superseded: the deploy was skipped and the run was (a) green or (b) failed, or (c) the deploy was cancelled while waiting | Classifier only | "Not delivered by this run: a newer commit carries it". Recovery: none. |
 | S28 | Superseded, B is not delivered by its own run, and C is delivered | Site read; no-reply port where B is uncertain; stub log; where B is partial, a stopped-deploy log, assumed shape | "Not delivered by this run: a newer commit carries it" stays, with a carried lag that ends at C's delivery. Recovery: none. |
@@ -144,7 +144,7 @@ The third column says how the state was produced:
 
 ## Expected against actual
 
-The [expected outcomes](rehearsal/expected.md) for S01 to S40 were written from [Ivan's answers](https://github.com/nisavid/pipelines/issues/30#issuecomment-8076789978) and nisavid/pipelines#94 before the rehearsal scripts existed, and were then frozen. An independent comparison judged them by meaning against the output for S01 to S42, 117 cases. It was made on an earlier revision of the rehearsal scripts and of the plan, and the counts below are its counts. In both runs recorded above, the outcome of each of those 117 cases is the same as in the output that was compared.
+The [expected outcomes](rehearsal/expected.md) for S01 to S40 were written from [Ivan's answers](https://github.com/nisavid/pipelines/issues/30#issuecomment-8076789978) and nisavid/pipelines#94 before the rehearsal scripts existed, and were then frozen. An independent comparison judged them by meaning against the output for S01 to S42, 117 cases. It was made on an earlier revision of the rehearsal scripts and of the plan, and the counts below are its counts. In the emulator run recorded above, the outcome of each of those 117 cases is the same as in the output that was compared. In the static run, which came after point 9 was settled, it is the same except for the two S25 cases: an uncertain A is now delivered, and a superseded A is delivered by a later commit (B), each with a lag.
 
 The freeze, that comparison, and the equality with earlier output are reported here. The repository alone does not show them, because it does not hold the earlier output or the reasons for each judgment.
 
@@ -156,7 +156,7 @@ The freeze, that comparison, and the equality with earlier output are reported h
 | Extra: the expected table has no such scenario | 7 | S41, S42 |
 
 - **S32:** the expected row keeps the switch line on both A and B. The plan gives B its Delivered line, because the catch-up is a later run of B itself. The comparison found that the expected row reads the answers too widely for B, so the plan's reading stands.
-- **S41 and S42:** five of the seven extra cases are consistent with the answers. In the other two, S41(a), B's outcome is consistent, but the answers read literally would make A "Not delivered", and the plan keeps A uncertain. The plan says so, and lists it among the points that need Ivan's decision.
+- **S41 and S42:** five of the seven extra cases are consistent with the answers. In the other two, S41(a), B's outcome is consistent, but the answers read literally would make A "Not delivered", and the plan keeps A uncertain. Ivan chose that reading: A stays uncertain.
 - **S43 to S57:** these 30 cases were added after that comparison, which did not judge them. The frozen table has no rows for them.
 
 The scenario table shows what S41 to S57 cover. S56 and S57 show the plan's "Switched off" row for a skipped commit that is already delivered, by itself (S56) or through a later one (S57). Unit tests also cover the rules that S52 to S57 show:
@@ -202,7 +202,7 @@ Only a unit test covers these cases:
 - **A run of the latest main that someone asked for, still going after its deploy has finished, when an older commit's redeploy is due:** `test_a_recovery_waits_for_a_requested_run_whose_deploy_has_finished`.
 - **An older commit's later run that ends unconfirmed after a later commit's run has settled that commit as delivered:** `test_a_rerun_that_ends_after_a_later_delivery_leaves_the_commit_delivered`.
 - **An older commit whose uncertain line is written after a later commit's line, when that later commit is already delivered or a read then settles it as delivered:** `test_an_uncertain_line_written_after_a_later_delivery_is_settled_as_delivered`.
-- **An uncertain commit that a later commit contains, when that later commit's Delivered line names a newer commit that reverts the uncertain one (point 9):** `test_a_later_delivery_settles_no_change_that_the_commit_it_names_reverts`, in three orders of the runs. It also shows that another later commit still settles the uncertain one if its Delivered line names a commit from before the revert.
+- **An uncertain commit that a later commit contains, when that later commit's Delivered line names a newer commit that reverts the uncertain one (point 9):** `test_a_later_delivery_settles_a_change_that_the_commit_it_names_reverts`, in three orders of the runs. Git history alone settles the commit.
 - **A read that settles a commit whose redeploy already waits for a fix:** `test_a_read_that_settles_a_commit_keeps_the_cause_of_its_redeploy`.
 - **A commit whose first run ends, without a read, after a later commit has delivered it:** `test_a_run_without_a_read_writes_the_lag_of_a_commit_already_carried`.
 - **A read that names an older, uncertain commit after a later one was delivered:** `test_the_last_recorded_delivery_never_moves_to_an_older_commit`. One read can settle the older commit as delivered and also report "Differs", because the later commit is the last recorded delivery.

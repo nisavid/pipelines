@@ -263,6 +263,7 @@ class Ledger:
         else:
             self.set_line(commit, line)
             self.line_run[commit] = self.now
+            self.settle_by_recorded_delivery(commit)
         if not skipped:
             self.stopped_uncertain[commit] = line["state"] == UNCERTAIN and not line["finished"]
         self.bring_recovery(commit, line["state"], run)
@@ -396,9 +397,15 @@ class Ledger:
         return [commit for commit in self.main if self.lines.get(commit, {}).get("state") == UNCERTAIN]
 
     def is_later_deploy_of(self, later, commit):
-        """Whether later contains commit and its deploy came after commit's and finished."""
-        return (later != commit and self.contains(later, commit) and self.lines[later]["finished"]
-                and self.line_run[later] > self.line_run[commit])
+        """Whether later contains commit and its deploy finished. That deploy came after commit's, whichever run ended
+        first: a deploy is skipped once a newer commit is on main."""
+        return later != commit and self.contains(later, commit) and self.lines[later]["finished"]
+
+    def settle_by_recorded_delivery(self, commit):
+        """An uncertain line can be written after a later commit was delivered. It then takes that Delivered line."""
+        carrier, is_open = self.carried_by(commit)
+        if self.lines[commit]["state"] == UNCERTAIN and carrier and not is_open:
+            self.set_line(commit, {**self.lines[carrier], "rule": "Uncertain, settled as delivered"})
 
     def settle_delivered(self, commit, served):
         if self.is_reverted_in(commit, served):

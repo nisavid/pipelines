@@ -61,7 +61,7 @@ python3 -I -B docs/delivery/nisavid-io/rehearsal/compare.py docs/delivery/nisavi
 
 ## Recorded runs
 
-- **Unit tests:** `Ran 65 tests in 1.312s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
+- **Unit tests:** `Ran 66 tests in 1.474s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
 - **Static server:** `57 scenarios, 147 cases. Scenarios by server: no read in the scenario 22, no reply 20, static server 34`. A scenario that uses two servers counts twice.
 - **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. Every case equals its case in the static run in every field, apart from the name of the server. The scenario table below holds for both runs.
 - **What the emulator served:** where the revision file is absent, and for an unknown path, it served the home page. It served the revision file where there is one, and `robots.txt` with its own content. It also served a dot-named file, which the static server does not.
@@ -175,7 +175,7 @@ The stand-in cannot show these:
 - What a real stopped deploy logs. The shape of every stopped-deploy log here is assumed.
 - That a dot-named file stays out of a release. The emulator served such a file, because it does not apply the ignore list. The static server leaves it out only because it applies that list itself.
 - Whether one commit contains another in real git history. The commit ids are made up, and the fixtures say which commit contains which. The rehearsal has no fetch of main that can fail: it treats every id that git does not know as unknown after a fetch that succeeded, so the plan's rule for a failed fetch is not shown.
-- Two record jobs that write to one commit at the same time. The rehearsal takes one event at a time, so it does not show a line written over a Delivered line, the plan's rule that then writes the Delivered line again, or the two things that the plan says an overlap can still leave. It does show that a later run which ends after the delivery leaves the commit delivered (S20(a) and S52).
+- Two record jobs that write to one commit at the same time. The rehearsal takes one event at a time, and a run's read and the writes that follow from it are one event. So it does not show a line written over a Delivered line, the plan's rule that then writes the Delivered line again, or the outdated site status that an overlap can leave. It does show that a later run which ends after the delivery leaves the commit delivered (S20(a) and S52).
 - Every run that someone asked for, for as long as it is going. The rehearsal learns of such a run only when its deploy finishes or, without that event, when the run ends. Until then, start condition 2 does not wait for it. The rehearsal also does not tell apart two such runs of one commit that overlap.
 - The five-minute retry of the run's own check. Here it is two immediate attempts.
 - The built site. Its home page is a stand-in.
@@ -201,6 +201,7 @@ Only a unit test covers these cases:
 - **A run that someone asked for and that ends while a recovery run of the same commit is still going:** `test_a_recovery_waits_for_the_one_under_way_when_another_run_of_the_commit_ends`.
 - **A run of the latest main that someone asked for, still going after its deploy has finished, when an older commit's redeploy is due:** `test_a_recovery_waits_for_a_requested_run_whose_deploy_has_finished`.
 - **An older commit's later run that ends unconfirmed after a later commit's run has settled that commit as delivered:** `test_a_rerun_that_ends_after_a_later_delivery_leaves_the_commit_delivered`.
+- **An older commit whose uncertain line is written after a later commit's line, when that later commit is already delivered or a read then settles it as delivered:** `test_an_uncertain_line_written_after_a_later_delivery_is_settled_as_delivered`.
 - **A read that settles a commit whose redeploy already waits for a fix:** `test_a_read_that_settles_a_commit_keeps_the_cause_of_its_redeploy`.
 - **A commit whose first run ends, without a read, after a later commit has delivered it:** `test_a_run_without_a_read_writes_the_lag_of_a_commit_already_carried`.
 - **A read that names an older, uncertain commit after a later one was delivered:** `test_the_last_recorded_delivery_never_moves_to_an_older_commit`. One read can settle the older commit as delivered and also report "Differs", because the later commit is the last recorded delivery.

@@ -387,6 +387,25 @@ class LedgerTest(unittest.TestCase):
                          ("Uncertain", False))
         self.assertEqual((ledger.recorded, self.starts(ledger)), ("B", [False, False]))
 
+    def test_an_uncertain_line_written_after_a_later_delivery_is_settled_as_delivered(self):
+        for late in (self.finished_run("A", "error"), self.stopped_run("A", "")):
+            for served, before in (("B", ["Delivered", "Delivered"]), ("error", ["Uncertain", "Uncertain"])):
+                with self.subTest(late=late, served=served):
+                    ledger = self.reading_ledger()
+                    ledger.apply(self.finished_run("B", served))
+                    ledger.apply(late)
+                    self.assertEqual(self.states(ledger), before)
+                    for later_read in "BX":
+                        ledger.apply({"read": {"serves": later_read}})
+                        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])
+                    self.assertEqual(ledger.lines["A"]["lines"], ["Delivered: the site serves B"])
+                    self.assertFalse(ledger.lags["A"]["carried"])
+                    self.assertEqual(self.starts(ledger), [False, False])
+        ledger = self.reading_ledger(reverted_by={"A": "B"})
+        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply(self.finished_run("A", "error"))
+        self.assertEqual(self.states(ledger), ["Uncertain", "Delivered"])  # point 9
+
     def test_deployed_since_counts_from_the_run_and_not_from_the_read_that_settled_the_line(self):
         ledger = self.reading_ledger()
         for commit in "AB":

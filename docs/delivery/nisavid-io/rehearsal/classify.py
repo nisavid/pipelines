@@ -144,7 +144,8 @@ def make_line(state, rule, texts, detail="", finished=False):
 
 
 def delivered_line(served, rule="Delivered"):
-    return make_line(DELIVERED, rule, [("Delivered: the site serves (commit)", [served])], finished=True)
+    line = make_line(DELIVERED, rule, [("Delivered: the site serves (commit)", [served])], finished=True)
+    return {**line, "served": served}
 
 
 def failed_line(step):
@@ -383,8 +384,7 @@ class Ledger:
                     new += self.settle_delivered(commit, served)
             # A later deploy that contains an uncertain commit is now recorded as delivered.
             for commit in self.uncertain():
-                if any(self.is_later_deploy_of(later, commit) for later in new):
-                    new += self.settle_delivered(commit, served)
+                new += self.settle_by_recorded_delivery(commit)
             if not own:
                 self.settle_not_delivered(served, just_deployed)
         if new:  # the newest on main: a starting value that is not on this main is older than all of it
@@ -402,10 +402,11 @@ class Ledger:
         return later != commit and self.contains(later, commit) and self.lines[later]["finished"]
 
     def settle_by_recorded_delivery(self, commit):
-        """An uncertain line can be written after a later commit was delivered. It then takes that Delivered line."""
-        carrier, is_open = self.carried_by(commit)
-        if self.lines[commit]["state"] == UNCERTAIN and carrier and not is_open:
-            self.set_line(commit, {**self.lines[carrier], "rule": "Uncertain, settled as delivered"})
+        """A later delivery settles an uncertain commit, whichever line came first. Both lines name one commit."""
+        carrier, _is_open = self.carried_by(commit)
+        if carrier and self.lines[commit]["state"] == UNCERTAIN:
+            return self.settle_delivered(commit, self.lines[carrier]["served"])
+        return []
 
     def settle_delivered(self, commit, served):
         if self.is_reverted_in(commit, served):
@@ -554,14 +555,17 @@ class Ledger:
                 }.get(self.lines.get(commit, {}).get("state"), "nothing calls for one")
 
     def carried_by(self, commit):
-        """The later delivered commit that contains this one, and whether point 9 leaves that open."""
+        """The later delivered commit that contains this one, and whether point 9 leaves that open: it does if every
+        such commit's line names a commit that contains the revert."""
         line = self.lines.get(commit)
         if line is None or line["state"] == DELIVERED:
             return None, False
-        for later in self.main[self.main.index(commit) + 1:]:
-            if self.lines.get(later, {}).get("state") == DELIVERED and self.contains(later, commit):
-                return later, self.is_reverted_in(commit, later)
-        return None, False
+        carriers = [later for later in self.main[self.main.index(commit) + 1:]
+                    if self.lines.get(later, {}).get("state") == DELIVERED and self.contains(later, commit)]
+        for later in carriers:
+            if not self.is_reverted_in(commit, self.lines[later]["served"]):
+                return later, False
+        return (carriers[0], True) if carriers else (None, False)
 
     def record(self, commit):
         """The record of one commit as it stands."""
@@ -571,7 +575,7 @@ class Ledger:
         if is_open:
             state = UNDECIDED
             detail = "; ".join(filter(None, [detail, "point 9 of the plan: %s reverts this change and is delivered, "
-                                             "so whether it counts as delivered is open" % carrier]))
+                                             "so whether it counts as delivered is open" % self.reverted_by[commit]]))
             rules.append("Reverted change")
         elif carrier:
             state += ", delivered by a later commit (%s)" % carrier

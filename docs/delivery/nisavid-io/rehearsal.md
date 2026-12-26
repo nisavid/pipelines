@@ -61,7 +61,7 @@ python3 -I -B docs/delivery/nisavid-io/rehearsal/compare.py docs/delivery/nisavi
 
 ## Recorded runs
 
-- **Unit tests:** `Ran 66 tests in 1.474s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
+- **Unit tests:** `Ran 67 tests in 1.405s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
 - **Static server:** `57 scenarios, 147 cases. Scenarios by server: no read in the scenario 22, no reply 20, static server 34`. A scenario that uses two servers counts twice.
 - **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. Every case equals its case in the static run in every field, apart from the name of the server. The scenario table below holds for both runs.
 - **What the emulator served:** where the revision file is absent, and for an unknown path, it served the home page. It served the revision file where there is one, and `robots.txt` with its own content. It also served a dot-named file, which the static server does not.
@@ -202,6 +202,7 @@ Only a unit test covers these cases:
 - **A run of the latest main that someone asked for, still going after its deploy has finished, when an older commit's redeploy is due:** `test_a_recovery_waits_for_a_requested_run_whose_deploy_has_finished`.
 - **An older commit's later run that ends unconfirmed after a later commit's run has settled that commit as delivered:** `test_a_rerun_that_ends_after_a_later_delivery_leaves_the_commit_delivered`.
 - **An older commit whose uncertain line is written after a later commit's line, when that later commit is already delivered or a read then settles it as delivered:** `test_an_uncertain_line_written_after_a_later_delivery_is_settled_as_delivered`.
+- **An uncertain commit that a later commit contains, when that later commit's Delivered line names a newer commit that reverts the uncertain one (point 9):** `test_a_later_delivery_settles_no_change_that_the_commit_it_names_reverts`, in three orders of the runs. It also shows that another later commit still settles the uncertain one if its Delivered line names a commit from before the revert.
 - **A read that settles a commit whose redeploy already waits for a fix:** `test_a_read_that_settles_a_commit_keeps_the_cause_of_its_redeploy`.
 - **A commit whose first run ends, without a read, after a later commit has delivered it:** `test_a_run_without_a_read_writes_the_lag_of_a_commit_already_carried`.
 - **A read that names an older, uncertain commit after a later one was delivered:** `test_the_last_recorded_delivery_never_moves_to_an_older_commit`. One read can settle the older commit as delivered and also report "Differs", because the later commit is the last recorded delivery.

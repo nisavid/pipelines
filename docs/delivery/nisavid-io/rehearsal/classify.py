@@ -84,7 +84,7 @@ def read_revision(base_url, timeout=10):
 
 
 def sort_parts(log):
-    """What a deploy log shows for each part, by the rules in point 1a of the plan."""
+    """What a deploy log shows for each part, by the plan's section "Reading the log of a stopped deploy"."""
     if log is None:
         return dict.fromkeys(PARTS, NOT_NAMED)
     lines = [re.sub(r"\x1b\[[0-9;]*m", "", line).strip() for line in log.splitlines()]
@@ -174,6 +174,7 @@ class Ledger:
         self.handed_over = set()     # commits whose recovery run was skipped because of a newer commit
         self.under_way = set()       # commits with a run that has not ended
         self.deployed = {}           # commit: event number of its last finished deploy
+        self.latest_deployed = 0     # event number of the last finished deploy of what was then the latest main
         self.due = {}                # commit: {kind of recovery: why it is due}
         self.started = []            # recoveries that the fixture says were started
         self.site = None             # the newest status about the site
@@ -247,6 +248,7 @@ class Ledger:
         self.bring_recovery(commit, line["state"], run)
         if read:
             self.after_read(read, own=commit, confirmed=line["state"] == DELIVERED)
+        self.write_lags()  # also after a run that made no read
 
     def bring_recovery(self, commit, state, run):
         """What a run's own outcome makes due. A line that stays on the commit does not hold it back."""
@@ -304,6 +306,8 @@ class Ledger:
                 log = self.run_deploy(step)
                 if step["conclusion"] == "success":
                     self.deployed[commit] = self.now
+                    if commit == self.main[-1]:  # as the deploy ends
+                        self.latest_deployed = self.now
                     return self.own_check(run)
                 return self.judge_stopped_step(log), None
             if step["conclusion"] != "success":
@@ -363,8 +367,9 @@ class Ledger:
                     new += self.settle_delivered(commit, served)
             if not own:
                 self.settle_not_delivered(served, just_deployed)
-        if new:
-            self.recorded = max(new, key=self.main.index)
+        if new:  # the newest on main: a starting value that is not on this main is older than all of it
+            self.recorded = max(filter(None, [recorded, *new]),
+                                key=lambda commit: self.main.index(commit) if commit in self.main else -1)
         self.write_lags()
         self.write_site(read, recorded, bool(own), bool(new))
 
@@ -391,9 +396,10 @@ class Ledger:
             if self.lines[commit]["finished"] or any(
                     self.lines.get(later, {}).get("state") == NOT_DELIVERED and self.is_later_deploy_of(later, commit)
                     for later in self.main):
+                cause = self.due.get(commit, {}).get(REDEPLOY, {}).get("cause", {})
                 self.set_line(commit, make_line(NOT_DELIVERED, rule, [("Not delivered", [])],
                                                 "the site serves %s" % served, self.lines[commit]["finished"]))
-                self.make_due(commit, REDEPLOY, {})
+                self.make_due(commit, REDEPLOY, {"cause": cause})
 
     def see_served(self, served, own):
         """Keep the first read that showed each commit served. It ends the lag, whenever that is written."""
@@ -465,15 +471,8 @@ class Ledger:
         if not due:
             return answer(NONE, False, [self.why_nothing_is_due(commit)])
         latest = self.main[-1]
-        delivered = []  # these leave nothing to start
-        if commit != latest and self.lines.get(commit, {}).get("state") == DELIVERED:
-            delivered.append("the commit is already recorded as delivered")
-        if self.carried_by(commit)[0]:
-            delivered.append("a later commit that contains it is recorded as delivered")
-        if self.lines.get(latest, {}).get("state") == DELIVERED:
-            delivered.append("the latest main is already recorded as delivered")
-        is_open = {kind for kind in due if self.deployed.get(latest, 0) <= due[kind]["since"]}
-        settled = delivered if is_open == set(due) else ["a run of the latest main has deployed it since"] + delivered
+        cancelled = {kind: self.why_cancelled(commit, kind) for kind in due}
+        is_open = {kind for kind in due if not cancelled[kind]}
         waits = []    # these hold back a recovery that is due
         if not self.switched_on:
             waits.append("deploys are switched off")
@@ -489,8 +488,9 @@ class Ledger:
         held = self.is_held(latest)
         if held:
             waits.append("the latest main is uncertain after a stopped deploy")
-        if not is_open or delivered:
-            return answer(NONE, False, settled + waits)
+        if not is_open:
+            settled = [reason for reasons in cancelled.values() for reason in reasons]
+            return answer(NONE, False, list(dict.fromkeys(settled)) + waits)
         called_for = ["a catch-up is due" if kind == CATCH_UP else "a redeploy is due"
                       for kind in (REDEPLOY, CATCH_UP) if kind in is_open]
         if held:  # the plan names no recovery while this lasts
@@ -499,6 +499,22 @@ class Ledger:
             # The plan names no recovery while switched off, and the catch-up once deploys are back on.
             return answer(CATCH_UP if self.switched_on else NONE, not waits, called_for + waits)
         return answer(REDEPLOY, not waits, called_for + waits)
+
+    def why_cancelled(self, commit, kind):
+        """What leaves nothing to start for one kind of recovery. A delivery of the commit cancels only a redeploy."""
+        latest, since, reasons = self.main[-1], self.due[commit][kind]["since"], []
+        if self.deployed.get(latest, 0) > since:
+            reasons.append("a run of the latest main has deployed it since")
+        elif kind == CATCH_UP and self.latest_deployed > since:
+            reasons.append("a deploy of what was then the latest main has finished since the skip")
+        if kind == REDEPLOY:
+            if commit != latest and self.lines.get(commit, {}).get("state") == DELIVERED:
+                reasons.append("the commit is already recorded as delivered")
+            if self.carried_by(commit)[0]:
+                reasons.append("a later commit that contains it is recorded as delivered")
+        if self.lines.get(latest, {}).get("state") == DELIVERED:
+            reasons.append("the latest main is already recorded as delivered")
+        return reasons
 
     def is_held(self, latest):
         """Whether nothing starts for any commit: the latest main is uncertain after a stopped deploy."""

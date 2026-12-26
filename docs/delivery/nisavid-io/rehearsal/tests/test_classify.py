@@ -308,9 +308,10 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(self.starts(ledger), [False, False])
 
     def test_an_unconfirmed_deploy_of_the_latest_main_is_not_a_hold(self):
-        ledger = self.ledger()
-        self.finished(ledger, "B")
-        ledger.apply(self.failed_run("A"))
+        ledger = self.reading_ledger()
+        ledger.apply(self.finished_run("B", "error"))
+        self.assertIn("B", ledger.deployed)
+        ledger.apply(self.failed_run("A"))  # B's deploy finished before this run ended, so it is not "since"
         self.assertEqual(self.starts(ledger), [True, False])
 
     def test_a_partial_redeploy_is_followed_by_another(self):
@@ -423,6 +424,97 @@ class LedgerTest(unittest.TestCase):
                 self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
                 self.assertEqual(self.starts(ledger), [start, False])
 
+    def skip_while_off(self, ledger, commit):
+        """A run of the commit skips its deploy because deploys are off. They are then switched back on."""
+        ledger.apply({"switch": "off"})
+        ledger.apply({"run": {"commit": commit, "checks": {"conclusion": "success"}, "deploy_job": None}})
+        ledger.apply({"switch": "on"})
+
+    def test_a_skip_while_off_makes_a_catch_up_due_for_a_delivered_commit_too(self):
+        for newest, expected in ((self.finished_run("B", "error"), ("Catch-up deploy", True)),
+                                 (self.stopped_run("B", ""), ("None", False))):  # the hold
+            with self.subTest(expected=expected):
+                ledger = self.reading_ledger()
+                ledger.apply(self.finished_run("A", "A"))
+                ledger.apply(newest)
+                self.skip_while_off(ledger, "A")
+                self.assertEqual(ledger.lines["A"]["state"], "Delivered")
+                decision = ledger.recovery("A")
+                self.assertEqual((decision["recovery"], decision["starts"]), expected)
+                self.assertIn("a catch-up is due", decision["reasons"])
+
+    def test_a_catch_up_stays_due_when_a_later_delivery_cancels_the_redeploy_of_the_same_commit(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply({"merge": "C"})
+        ledger.apply(self.finished_run("C", "error"))
+        self.skip_while_off(ledger, "A")
+        self.assertEqual(set(ledger.due["A"]), {classify.REDEPLOY, classify.CATCH_UP})
+        self.assertEqual(ledger.recovery("A"), {
+            "recovery": "Catch-up deploy", "starts": True,
+            "reasons": ["a catch-up is due"], "why": "a catch-up is due"})
+
+    def test_a_catch_up_that_was_served_is_not_due_again_after_the_next_merge_fails(self):
+        ledger = self.reading_ledger()
+        self.skip_while_off(ledger, "B")
+        self.assertEqual(self.starts(ledger), [False, True])
+        ledger.apply({"start": {"for": "B"}})
+        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply({"merge": "C"})
+        ledger.apply(self.failed_run("C"))
+        self.assertEqual(self.starts(ledger, "BC"), [False, True])
+        self.assertEqual(ledger.recovery("B")["reasons"], [
+            "a deploy of what was then the latest main has finished since the skip"])
+
+    def test_a_deploy_counts_for_a_catch_up_if_its_commit_was_the_latest_main_as_it_ended(self):
+        for merged_during_the_deploy, expected in ((False, False), (True, True)):
+            with self.subTest(merged_during_the_deploy=merged_during_the_deploy):
+                ledger = self.reading_ledger()
+                self.skip_while_off(ledger, "A")
+                if merged_during_the_deploy:
+                    ledger.apply({"merge": "C"})
+                ledger.apply(self.finished_run("B", "error"))
+                if not merged_during_the_deploy:
+                    ledger.apply({"merge": "C"})
+                ledger.apply(self.failed_run("C"))
+                self.assertEqual(self.starts(ledger, "AC"), [expected, True])
+
+    def test_a_deploy_of_an_earlier_latest_main_does_not_count_for_a_redeploy(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.failed_run("A"))
+        ledger.apply(self.finished_run("B", "error"))
+        self.assertEqual(self.starts(ledger), [False, False])
+        ledger.apply({"merge": "C"})
+        ledger.apply(self.failed_run("C"))
+        self.assertEqual(self.starts(ledger, "ABC"), [True, False, True])
+
+    def test_a_read_that_settles_a_commit_keeps_the_cause_of_its_redeploy(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.finished_run("B", "error"))
+        ledger.apply(self.failed_checks("B"))
+        self.assertEqual(self.starts(ledger), [False, False])
+        ledger.apply({"read": {"serves": "X"}})
+        self.assertEqual(ledger.lines["B"]["state"], "Not delivered")
+        self.assertEqual(self.starts(ledger), [False, False])
+        self.assertIn("a fix comes first: the change caused the failure", ledger.recovery("B")["reasons"])
+
+    def test_a_run_without_a_read_writes_the_lag_of_a_commit_already_carried(self):
+        ledger = self.reading_ledger()
+        ledger.apply({"at": 7, **self.finished_run("B", "B")})
+        self.assertNotIn("A", ledger.lags)
+        ledger.apply({"at": 9, **self.superseded_run("A")})
+        self.assertEqual(ledger.lags.get("A"), {"minutes": 7, "carried": True, "ended_by": "the run's own check"})
+
+    def test_the_last_recorded_delivery_never_moves_to_an_older_commit(self):
+        ledger = self.reading_ledger(reverted_by={"A": "B"})
+        ledger.apply(self.finished_run("A", "error"))
+        ledger.apply(self.finished_run("B", "B"))
+        for _read in range(2):
+            ledger.apply({"read": {"serves": "A"}})
+            self.assertEqual(ledger.recorded, "B")
+            self.assertEqual(ledger.site["lines"], ["Differs: the site serves A, last recorded delivery was B"])
+
     def test_every_reason_is_reported(self):
         ledger = self.ledger()
         ledger.make_due("A", classify.REDEPLOY, {"cause": {"checks_still_fail": True, "change_at_fault": True}})
@@ -477,7 +569,7 @@ class FixtureTest(unittest.TestCase):
             for line in log["lines"] or []:
                 self.assertTrue(line.get("shape") == "assumed" or line.get("source"), line)
         used = set()
-        for number in range(1, 56):
+        for number in range(1, 58):
             name = "S%02d" % number
             scenario = classify.load_json(os.path.join(folder, "scenarios", name + ".json"))
             self.assertEqual(scenario["id"], name)

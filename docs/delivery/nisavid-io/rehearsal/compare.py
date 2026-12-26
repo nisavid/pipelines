@@ -16,10 +16,10 @@ How a cell is read:
   commits or lines that stand only in a run's summary. A cell without quoted text must
   equal the actual state.
 - Recovery: the text up to the first ".", ";", or "," must equal the actual
-  recovery, and what the cell says about starting must agree. Where it says that
-  more than once, the last one counts, because the actual outcome is the one
-  after the last event. "None" says that nothing starts. A cell that names a
-  recovery but not whether it starts is a MISMATCH.
+  recovery, and what the cell says about starting must agree. Where more than
+  one statement, ended by "." or ";", says that, the last one counts, because
+  the actual outcome is the one after the last event. "None" says that nothing
+  starts. A cell that names a recovery but not whether it starts is a MISMATCH.
 - UNDECIDED in either cell gives UNDECIDED, with the plan rules that applied.
 - A scenario marked as extra that the expected table does not have gives EXTRA.
 """
@@ -31,7 +31,7 @@ import sys
 
 HEADER = ["id", "inputs", "expected record line", "expected recovery and whether it starts", "quoted source phrase"]
 MATCH, MISMATCH, UNDECIDED, EXTRA = "MATCH", "MISMATCH", "UNDECIDED", "EXTRA"
-VARIANTS = r"((?:\bIn )?\([abc]\)(?:(?:, | and |, and )\([abc]\))*,?)"  # what starts the text for some variants
+VARIANTS = r"((?:\bIn )?\([abc]\)(?: and \([abc]\))*,?)"  # what starts the text for some variants
 
 
 class TableError(Exception):
@@ -101,7 +101,7 @@ def line_agrees(cell, row):
 def says_it_starts(cell, recovery):
     """True or False as the cell says last, or None where it does not say."""
     says = False if recovery == "None" else None
-    for statement in re.split(r"[.;]|, then\b", cell):
+    for statement in re.split(r"[.;]", cell):
         if re.search(r"\b(not|no|never|nothing)\b.*\bstart", statement, re.IGNORECASE):
             says = False
         elif re.search(r"\bstart(s|ed)?\b", statement, re.IGNORECASE):

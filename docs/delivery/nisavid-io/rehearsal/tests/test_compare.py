@@ -81,7 +81,6 @@ class CompareTest(unittest.TestCase):
     def test_recovery_and_start(self):
         for cell, expected in (("Juggle; it starts.", "MATCH"), ("Juggle; does not start.", "MISMATCH"),
                                ("Juggle. It does not start while off. It starts once on.", "MATCH"),
-                               ("Juggle; does not start while off, then starts once on.", "MATCH"),
                                ("Juggle. It starts once on. It does not start twice.", "MISMATCH"),
                                ("Juggle; does not start until another has started.", "MISMATCH"),
                                ("Juggle.", "MISMATCH"), ("None.", "MISMATCH"), ("Juggling, starts", "MISMATCH")):

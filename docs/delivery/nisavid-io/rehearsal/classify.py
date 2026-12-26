@@ -125,7 +125,7 @@ def judge_stopped(parts):
 
 def run_key(run):
     """Which run this is, among those under way. A merge starts one run of its commit. A commit has one recovery run
-    at a time, by start condition 2. A run that someone asked for has no entry under way."""
+    at a time, by start condition 2. Two runs of one commit that someone asked for are not told apart."""
     return run["commit"], run.get("started_by", "merge")
 
 
@@ -181,8 +181,7 @@ class Ledger:
         self.undecided = {}          # commit: what point 9 leaves open
         self.stopped_uncertain = {}  # commit: whether its newest run that was not skipped stopped as uncertain
         self.handed_over = set()     # commits whose recovery run was skipped because of a newer commit
-        self.under_way = set()       # runs that have not ended, as run_key names them
-        self.deploy_ended = set()    # those of them whose deploy step has already finished
+        self.under_way = {}          # run that has not ended, as run_key names it: whether its deploy has finished
         self.deployed = {}           # commit: event number of its last finished deploy
         self.latest_deployed = 0     # event number of the last finished deploy of what was then the latest main
         self.due = {}                # commit: {kind of recovery: why it is due}
@@ -216,7 +215,7 @@ class Ledger:
 
     def on_merge(self, commit):
         self.main.append(commit)
-        self.under_way.add(run_key({"commit": commit}))
+        self.under_way[run_key({"commit": commit})] = False
         self.lag_start[commit] = self.clock
 
     def on_switch(self, value):
@@ -231,11 +230,12 @@ class Ledger:
         if not decision["starts"]:
             raise FixtureError("the plan starts no recovery here: %s" % decision["why"])
         self.started.append({"recovery": decision["recovery"], "at_event": self.now})
-        self.under_way.add(run_key({"commit": self.main[-1], "started_by": "recovery"}))
+        self.under_way[run_key({"commit": self.main[-1], "started_by": "recovery"})] = False
 
     def on_deploy_end(self, run):
-        """The deploy step of a run finished without error before the run ends. Without this event, both end at once."""
-        self.deploy_ended.add(run_key(run))
+        """The deploy step of a run finished without error before the run ends. Without this event, both end at once.
+        A run that someone asked for is under way from this event on, because no earlier event tells of it."""
+        self.under_way[run_key(run)] = True
         self.record_deploy(run["commit"])
 
     def record_deploy(self, commit):
@@ -245,9 +245,8 @@ class Ledger:
 
     def on_run(self, run):
         commit = run["commit"]
-        self.under_way.discard(run_key(run))  # another run of the same commit can still be under way
         line, read = self.judge_run(run)
-        self.deploy_ended.discard(run_key(run))
+        self.under_way.pop(run_key(run), None)  # another run of the same commit can still be under way
         if run.get("before_records"):
             self.lag_start.pop(commit, None)
             self.note(commit, "Before the revision file")
@@ -326,7 +325,7 @@ class Ledger:
             if step["name"] == DEPLOY_STEP:
                 log = self.run_deploy(step)
                 if step["conclusion"] == "success":
-                    if run_key(run) not in self.deploy_ended:
+                    if not self.under_way.get(run_key(run)):
                         self.record_deploy(commit)
                     return self.own_check(run)
                 return self.judge_stopped_step(log), None

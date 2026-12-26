@@ -154,7 +154,7 @@ class LedgerTest(unittest.TestCase):
         ledger.now += 1
         ledger.set_line(commit, classify.uncertain_line("test", finished))
         ledger.line_run[commit] = ledger.now
-        ledger.under_way.discard(classify.run_key({"commit": commit}))
+        ledger.under_way.pop(classify.run_key({"commit": commit}), None)
 
     def finished(self, ledger, commit):
         self.uncertain(ledger, commit, True)
@@ -629,6 +629,19 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(self.starts(ledger, "A"), [False])
         ledger.apply(self.failed_run("A", started_by="recovery"))
         self.assertEqual(self.starts(ledger, "A"), [True])
+
+    def test_a_recovery_waits_for_a_requested_run_whose_deploy_has_finished(self):
+        ledger = self.reading_ledger()
+        for event in (self.failed_run("B"), {"deploy_end": {"commit": "B", "started_by": "request"}},
+                      self.failed_run("A")):
+            ledger.apply(event)
+        self.assertEqual(ledger.recovery("A")["reasons"], [
+            "a redeploy is due", "a run of the latest main is under way"])
+        self.assertEqual(self.starts(ledger), [False, False])
+        with self.assertRaises(classify.FixtureError):
+            ledger.apply({"start": {"for": "A"}})
+        ledger.apply(self.finished_run("B", "error", started_by="request"))
+        self.assertEqual(self.starts(ledger), [True, False])
 
     def test_starting_a_recovery_that_is_not_due_is_an_error(self):
         with self.assertRaises(classify.FixtureError):

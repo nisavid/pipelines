@@ -68,8 +68,22 @@ class CompareTest(unittest.TestCase):
                 row("S02", ["Pear"], variant="b"), row("S02", ["Pear"], variant="c")]
         self.assertEqual(verdicts(table, *rows), ["MATCH", "MATCH", "MISMATCH", "MISMATCH"])
 
+    def test_a_variant_named_inside_a_sentence(self):
+        table = ('| S02 | x | "Pear" stays. In (b) and (c), "Plum" shows. In (c), "Fig" shows. '
+                 '| None. In (b), more. | y |')
+        cell = compare.parse_expected(HEADER + table)["S02"][0]
+        self.assertEqual([compare.for_variant(cell, variant) for variant in "abc"], [
+            '"Pear" stays.', '"Pear" stays. "Plum" shows.', '"Pear" stays. "Plum" shows. "Fig" shows.'])
+        self.assertEqual(verdicts(table, row("S02", ["Pear"], variant="a"), row("S02", ["Pear", "Plum"], variant="b"),
+                                  row("S02", ["Fig"], variant="a"), row("S02", ["Pear"], variant="b")),
+                         ["MATCH", "MATCH", "MISMATCH", "MISMATCH"])
+
     def test_recovery_and_start(self):
         for cell, expected in (("Juggle; it starts.", "MATCH"), ("Juggle; does not start.", "MISMATCH"),
+                               ("Juggle. It does not start while off. It starts once on.", "MATCH"),
+                               ("Juggle; does not start while off, then starts once on.", "MATCH"),
+                               ("Juggle. It starts once on. It does not start twice.", "MISMATCH"),
+                               ("Juggle; does not start until another has started.", "MISMATCH"),
                                ("Juggle.", "MISMATCH"), ("None.", "MISMATCH"), ("Juggling, starts", "MISMATCH")):
             with self.subTest(cell=cell):
                 table = '| S01 | x | "Pear" | %s | y |' % cell

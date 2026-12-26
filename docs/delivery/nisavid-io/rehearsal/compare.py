@@ -7,17 +7,19 @@ Only whitespace and quotation marks are normalized, so a difference in wording
 is a MISMATCH that a reader settles from the two texts side by side.
 
 How a cell is read:
-- "(a)", "(b)", or "(c)" in a cell starts the text for that variant. Text
-  before the first one holds for all. A cell without one holds for all.
+- "(a)", "(b)", or "(c)" in a cell starts the text for that variant, and "In (a)
+  and (b)," starts text for both. Text before the first one holds for all. A
+  cell without one holds for all.
 - Record line: every quoted text must be one of the row's actual lines, either
   filled in or with the plan's words in parentheses, and at least one must be
   about the scenario's own commit or the site. The others may be lines of other
   commits or lines that stand only in a run's summary. A cell without quoted text must
   equal the actual state.
 - Recovery: the text up to the first ".", ";", or "," must equal the actual
-  recovery, and what the cell says about starting must agree. "None" says that
-  nothing starts. A cell that names a recovery but not whether it starts is a
-  MISMATCH.
+  recovery, and what the cell says about starting must agree. Where it says that
+  more than once, the last one counts, because the actual outcome is the one
+  after the last event. "None" says that nothing starts. A cell that names a
+  recovery but not whether it starts is a MISMATCH.
 - UNDECIDED in either cell gives UNDECIDED, with the plan rules that applied.
 - A scenario marked as extra that the expected table does not have gives EXTRA.
 """
@@ -29,6 +31,7 @@ import sys
 
 HEADER = ["id", "inputs", "expected record line", "expected recovery and whether it starts", "quoted source phrase"]
 MATCH, MISMATCH, UNDECIDED, EXTRA = "MATCH", "MISMATCH", "UNDECIDED", "EXTRA"
+VARIANTS = r"((?:\bIn )?\([abc]\)(?:(?:, | and |, and )\([abc]\))*,?)"  # what starts the text for some variants
 
 
 class TableError(Exception):
@@ -72,11 +75,11 @@ def for_variant(cell, variant):
     """The part of a cell that holds for one variant, or None where there is none."""
     if cell is None:
         return None
-    pieces = re.split(r"\(([abc])\)", cell)
-    texts = dict(zip(pieces[1::2], pieces[2::2]))
-    if variant is None or not texts:
+    shared, *pieces = re.split(VARIANTS, cell)
+    if variant is None or not pieces:
         return cell
-    return normalize(pieces[0] + texts[variant]) if variant in texts else None
+    own = [text for start, text in zip(pieces[::2], pieces[1::2]) if "(%s)" % variant in start]
+    return normalize(" ".join([shared, *own])) or None
 
 
 def own_and_other_lines(row):
@@ -96,12 +99,14 @@ def line_agrees(cell, row):
 
 
 def says_it_starts(cell, recovery):
-    """True or False as the cell says, or None where it does not say."""
-    if re.search(r"\b(not|no|never|nothing)\b[^.;]*\bstart", cell, re.IGNORECASE):
-        return False
-    if re.search(r"\bstart(s|ed)?\b", cell, re.IGNORECASE):
-        return True
-    return False if recovery == "None" else None
+    """True or False as the cell says last, or None where it does not say."""
+    says = False if recovery == "None" else None
+    for statement in re.split(r"[.;]|, then\b", cell):
+        if re.search(r"\b(not|no|never|nothing)\b.*\bstart", statement, re.IGNORECASE):
+            says = False
+        elif re.search(r"\bstart(s|ed)?\b", statement, re.IGNORECASE):
+            says = True
+    return says
 
 
 def recovery_agrees(cell, row):

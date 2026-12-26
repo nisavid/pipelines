@@ -154,7 +154,7 @@ class LedgerTest(unittest.TestCase):
         ledger.now += 1
         ledger.set_line(commit, classify.uncertain_line("test", finished))
         ledger.line_run[commit] = ledger.now
-        ledger.under_way.discard(commit)
+        ledger.under_way.discard(classify.run_key({"commit": commit}))
 
     def finished(self, ledger, commit):
         self.uncertain(ledger, commit, True)
@@ -347,9 +347,9 @@ class LedgerTest(unittest.TestCase):
         ledger.stage, ledger.run_deploy = lambda event: event["serves"], lambda step: step.get("log")
         return ledger
 
-    def finished_run(self, commit, serves):
+    def finished_run(self, commit, serves, **extra):
         step = {"name": classify.DEPLOY_STEP, "conclusion": "success"}
-        return self.run_event(commit, [step], own_check={"serves": serves})
+        return self.run_event(commit, [step], own_check={"serves": serves}, **extra)
 
     def failed_checks(self, commit):
         """The commit's checks fail because of the commit."""
@@ -374,6 +374,18 @@ class LedgerTest(unittest.TestCase):
                 self.assertEqual(ledger.site["lines"], [
                     "Differs: the site serves X, last recorded delivery was B"])
                 self.assertEqual(self.starts(ledger), [False, False])
+
+    def test_a_rerun_that_ends_after_a_later_delivery_leaves_the_commit_delivered(self):
+        ledger = self.reading_ledger()
+        ledger.apply(self.finished_run("A", "error"))
+        ledger.apply({"deploy_end": {"commit": "A", "started_by": "request"}})
+        ledger.apply(self.finished_run("B", "B"))
+        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])
+        ledger.apply(self.finished_run("A", "error", started_by="request"))
+        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])
+        self.assertEqual((ledger.run_summaries[-1]["state"], ledger.run_summaries[-1]["on_commit"]),
+                         ("Uncertain", False))
+        self.assertEqual((ledger.recorded, self.starts(ledger)), ("B", [False, False]))
 
     def test_deployed_since_counts_from_the_run_and_not_from_the_read_that_settled_the_line(self):
         ledger = self.reading_ledger()
@@ -464,10 +476,10 @@ class LedgerTest(unittest.TestCase):
                 self.assertEqual(ledger.lines["B"]["state"], "Uncertain")
                 self.assertEqual(self.starts(ledger), [start, False])
 
-    def skip_while_off(self, ledger, commit):
+    def skip_while_off(self, ledger, commit, **extra):
         """A run of the commit skips its deploy because deploys are off. They are then switched back on."""
         ledger.apply({"switch": "off"})
-        ledger.apply({"run": {"commit": commit, "checks": {"conclusion": "success"}, "deploy_job": None}})
+        ledger.apply({"run": {"commit": commit, "checks": {"conclusion": "success"}, "deploy_job": None, **extra}})
         ledger.apply({"switch": "on"})
 
     def test_a_skip_while_off_makes_a_catch_up_due_for_a_delivered_commit_too(self):
@@ -500,7 +512,7 @@ class LedgerTest(unittest.TestCase):
         self.skip_while_off(ledger, "B")
         self.assertEqual(self.starts(ledger), [False, True])
         ledger.apply({"start": {"for": "B"}})
-        ledger.apply(self.finished_run("B", "B"))
+        ledger.apply(self.finished_run("B", "B", started_by="recovery"))
         ledger.apply({"merge": "C"})
         ledger.apply(self.failed_run("C"))
         self.assertEqual(self.starts(ledger, "BC"), [False, True])
@@ -531,6 +543,22 @@ class LedgerTest(unittest.TestCase):
                     ledger.apply({"merge": "C"})
                 ledger.apply(self.failed_run("C"))
                 self.assertEqual(self.starts(ledger, "AC"), [expected, True])
+
+    def test_a_merge_after_the_deploy_ended_and_before_its_run_ends_leaves_no_catch_up_due(self):
+        ledger = self.reading_ledger()
+        self.skip_while_off(ledger, "A")
+        for event in ({"deploy_end": {"commit": "B"}}, {"merge": "C"}, self.finished_run("B", "error"),
+                      self.failed_run("C")):
+            ledger.apply(event)
+        self.assertEqual(self.starts(ledger, "AC"), [False, True])
+        self.assertEqual(ledger.recovery("A")["reasons"], [
+            "a deploy of what was then the latest main has finished since the skip"])
+
+    def test_deployed_since_counts_from_the_end_of_the_deploy_and_not_of_its_run(self):
+        ledger = self.reading_ledger()
+        for event in ({"deploy_end": {"commit": "B"}}, self.failed_run("A"), self.finished_run("B", "error")):
+            ledger.apply(event)
+        self.assertEqual(self.starts(ledger), [True, False])
 
     def test_a_deploy_of_an_earlier_latest_main_does_not_count_for_a_redeploy(self):
         ledger = self.reading_ledger()
@@ -588,6 +616,19 @@ class LedgerTest(unittest.TestCase):
         self.assertTrue(ledger.recovery("A")["starts"])
         ledger.apply({"switch": "off"})
         self.assertFalse(ledger.recovery("A")["starts"])
+
+    def test_a_recovery_waits_for_the_one_under_way_when_another_run_of_the_commit_ends(self):
+        ledger = self.ledger("A")
+        ledger.apply(self.failed_run("A"))
+        ledger.apply({"start": {"for": "A"}})
+        ledger.apply(self.failed_run("A", started_by="request"))
+        self.assertEqual(self.starts(ledger, "A"), [False])
+        self.skip_while_off(ledger, "A", started_by="request")
+        self.assertEqual(ledger.recovery("A")["reasons"], [
+            "a redeploy is due", "a catch-up is due", "a run of the latest main is under way"])
+        self.assertEqual(self.starts(ledger, "A"), [False])
+        ledger.apply(self.failed_run("A", started_by="recovery"))
+        self.assertEqual(self.starts(ledger, "A"), [True])
 
     def test_starting_a_recovery_that_is_not_due_is_an_error(self):
         with self.assertRaises(classify.FixtureError):

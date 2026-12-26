@@ -120,6 +120,15 @@ def judge_stopped(parts):
     return FAILED
 
 
+# Runs
+
+
+def run_key(run):
+    """Which run this is, among those under way. A merge starts one run of its commit. A commit has one recovery run
+    at a time, by start condition 2. A run that someone asked for has no entry under way."""
+    return run["commit"], run.get("started_by", "merge")
+
+
 # Lines
 
 
@@ -172,7 +181,8 @@ class Ledger:
         self.undecided = {}          # commit: what point 9 leaves open
         self.stopped_uncertain = {}  # commit: whether its newest run that was not skipped stopped as uncertain
         self.handed_over = set()     # commits whose recovery run was skipped because of a newer commit
-        self.under_way = set()       # commits with a run that has not ended
+        self.under_way = set()       # runs that have not ended, as run_key names them
+        self.deploy_ended = set()    # those of them whose deploy step has already finished
         self.deployed = {}           # commit: event number of its last finished deploy
         self.latest_deployed = 0     # event number of the last finished deploy of what was then the latest main
         self.due = {}                # commit: {kind of recovery: why it is due}
@@ -198,7 +208,7 @@ class Ledger:
     def apply(self, event):
         self.now += 1
         self.clock = event.get("at", self.clock)
-        for kind in ("merge", "switch", "start", "run", "read"):
+        for kind in ("merge", "switch", "start", "deploy_end", "run", "read"):
             if kind in event:
                 getattr(self, "on_" + kind)(event[kind])
                 return kind
@@ -206,7 +216,7 @@ class Ledger:
 
     def on_merge(self, commit):
         self.main.append(commit)
-        self.under_way.add(commit)
+        self.under_way.add(run_key({"commit": commit}))
         self.lag_start[commit] = self.clock
 
     def on_switch(self, value):
@@ -221,12 +231,23 @@ class Ledger:
         if not decision["starts"]:
             raise FixtureError("the plan starts no recovery here: %s" % decision["why"])
         self.started.append({"recovery": decision["recovery"], "at_event": self.now})
-        self.under_way.add(self.main[-1])
+        self.under_way.add(run_key({"commit": self.main[-1], "started_by": "recovery"}))
+
+    def on_deploy_end(self, run):
+        """The deploy step of a run finished without error before the run ends. Without this event, both end at once."""
+        self.deploy_ended.add(run_key(run))
+        self.record_deploy(run["commit"])
+
+    def record_deploy(self, commit):
+        self.deployed[commit] = self.now
+        if commit == self.main[-1]:  # as the deploy ends
+            self.latest_deployed = self.now
 
     def on_run(self, run):
         commit = run["commit"]
-        self.under_way.discard(commit)
+        self.under_way.discard(run_key(run))  # another run of the same commit can still be under way
         line, read = self.judge_run(run)
+        self.deploy_ended.discard(run_key(run))
         if run.get("before_records"):
             self.lag_start.pop(commit, None)
             self.note(commit, "Before the revision file")
@@ -305,9 +326,8 @@ class Ledger:
             if step["name"] == DEPLOY_STEP:
                 log = self.run_deploy(step)
                 if step["conclusion"] == "success":
-                    self.deployed[commit] = self.now
-                    if commit == self.main[-1]:  # as the deploy ends
-                        self.latest_deployed = self.now
+                    if run_key(run) not in self.deploy_ended:
+                        self.record_deploy(commit)
                     return self.own_check(run)
                 return self.judge_stopped_step(log), None
             if step["conclusion"] != "success":
@@ -483,7 +503,7 @@ class Ledger:
             waits.append("a fix comes first: the checks still fail")
         if any(cause.get("change_at_fault") for cause in causes):
             waits.append("a fix comes first: the change caused the failure")
-        if latest in self.under_way:
+        if any(commit == latest for commit, _started_by in self.under_way):
             waits.append("a run of the latest main is under way")
         held = self.is_held(latest)
         if held:

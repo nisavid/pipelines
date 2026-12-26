@@ -1,0 +1,26 @@
+{
+ "id": "S25",
+ "title": "Later change reverts this one",
+ "commits": {"A": [], "B": ["A"]},
+ "reverted_by": {"A": "B"},
+ "cases": [
+  {
+   "case": "A uncertain",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  },
+  {
+   "case": "A superseded",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 25, "merge": "B"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Skip commits superseded on main", "conclusion": "success", "newer_commit_on_main": true}]}}},
+    {"at": 60, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  }
+ ]
+}

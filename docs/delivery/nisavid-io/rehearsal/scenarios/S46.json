@@ -1,0 +1,21 @@
+{
+ "id": "S46",
+ "title": "Shared redeploy skipped by a newer commit that stops as uncertain",
+ "extra": true,
+ "comment": "INPUTS: The runs of A and B failed before their deploys, and one redeploy, on B, started for both. C then landed on main, and the redeploy's run skipped its deploy because of C. C's deploy to the live site stopped. The log of that deploy names no part, so that commit is uncertain.",
+ "commits": {"A": [], "B": ["A"], "C": ["B"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 35, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 36, "start": {"for": "B", "by": "recovery"}},
+    {"at": 40, "merge": "C"},
+    {"at": 50, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Skip commits superseded on main", "conclusion": "success", "newer_commit_on_main": true}]}, "started_by": "recovery"}},
+    {"at": 70, "run": {"commit": "C", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}}
+   ]
+  }
+ ]
+}

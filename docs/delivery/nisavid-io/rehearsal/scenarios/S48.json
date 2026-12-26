@@ -1,0 +1,19 @@
+{
+ "id": "S48",
+ "title": "Catch-up of one skipped commit stops as uncertain",
+ "extra": true,
+ "comment": "INPUTS: A's run skipped its deploy while deploys were switched off. Deploys were switched back on, and the catch-up, on A, started. Its deploy to the live site stopped. The log of that deploy names no part, so that commit is uncertain.",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "switch": "off"},
+    {"at": 0, "merge": "A"},
+    {"at": 20, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}}},
+    {"at": 60, "switch": "on"},
+    {"at": 61, "start": {"for": "A", "by": "recovery"}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}, "started_by": "recovery"}}
+   ]
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "id": "S04",
+ "title": "Failed, run ended before the deploy began",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Install dependencies", "conclusion": "timed_out"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Install dependencies", "conclusion": "cancelled"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  }
+ ]
+}

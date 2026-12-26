@@ -1,0 +1,19 @@
+{
+ "id": "S47",
+ "title": "Shared redeploy stops as uncertain",
+ "extra": true,
+ "comment": "INPUTS: The runs of A and B failed before their deploys. One redeploy, on B, started for both, and its deploy to the live site stopped. The log of that deploy names no part, so that commit is uncertain.",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 35, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 36, "start": {"for": "B", "by": "recovery"}},
+    {"at": 60, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}, "started_by": "recovery"}}
+   ]
+  }
+ ]
+}

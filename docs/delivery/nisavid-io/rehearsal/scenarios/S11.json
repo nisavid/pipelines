@@ -1,0 +1,28 @@
+{
+ "id": "S11",
+ "title": "Uncertain, one part not named",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-named", "exit": 1}]}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-not-named-pages-not-out", "exit": 2}]}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-nothing-pages-not-named", "exit": 1}]}}}
+   ]
+  }
+ ]
+}

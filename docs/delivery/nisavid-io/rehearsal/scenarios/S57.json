@@ -1,0 +1,22 @@
+{
+ "id": "S57",
+ "title": "Skipped later run of a commit that a later one delivered",
+ "extra": true,
+ "comment": "INPUTS: A's run failed before its deploy. B, which contains A, is recorded as delivered. C landed on main, and C's deploy finished without error but was not confirmed. Deploys were switched off, and someone asked for another run of A, which skipped its deploy because they were off. Deploys are switched back on.",
+ "commits": {"A": [], "B": ["A"], "C": ["B"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 50, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}},
+    {"at": 60, "merge": "C"},
+    {"at": 90, "run": {"commit": "C", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 100, "switch": "off"},
+    {"at": 120, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}, "started_by": "request"}},
+    {"at": 140, "switch": "on"}
+   ]
+  }
+ ]
+}

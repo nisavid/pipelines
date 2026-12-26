@@ -1,0 +1,35 @@
+{
+ "id": "S55",
+ "title": "Read of a commit id that git does not know",
+ "extra": true,
+ "comment": "INPUTS: The revision file holds a whole commit id, Z, that git does not know. It is read (a) later, while A is recorded as delivered; (b) later, after A's deploy finished without error but was not confirmed; or (c) by the own check of A's run, after A's deploy finished without error. In (b) and (c), X is the last recorded delivery.",
+ "commits": {"X": [], "A": ["X"]},
+ "cases": [
+  {
+   "variant": "a",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "read": {"serves": "Z"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 35, "read": {"serves": "Z"}}
+   ]
+  },
+  {
+   "variant": "c",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "Z"}}}
+   ]
+  }
+ ]
+}

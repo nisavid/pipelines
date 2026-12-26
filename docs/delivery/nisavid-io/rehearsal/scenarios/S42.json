@@ -1,0 +1,33 @@
+{
+ "id": "S42",
+ "title": "What may follow the commit id in the revision file",
+ "extra": true,
+ "comment": "INPUTS: A's deploy finished without error. The run's own read gets A's commit id followed by (a) one line break, (b) two line breaks, or (c) other text. The variants need not give the same outcome.",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "one line break",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A", "ending": "\n"}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "two line breaks",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A", "ending": "\n\n"}}}
+   ]
+  },
+  {
+   "variant": "c",
+   "case": "other text",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A", "ending": " built today\n"}}}
+   ]
+  }
+ ]
+}

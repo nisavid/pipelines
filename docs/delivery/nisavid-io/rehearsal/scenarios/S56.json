@@ -1,0 +1,33 @@
+{
+ "id": "S56",
+ "title": "Skipped later run of a delivered commit",
+ "extra": true,
+ "comment": "INPUTS: A is recorded as delivered. B landed on main, and B's deploy to the live site (a) finished without error but was not confirmed, or (b) stopped, with a log that names no part. Deploys were switched off, and someone asked for another run of A, which skipped its deploy because they were off. Deploys are switched back on.",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "variant": "a",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 80, "switch": "off"},
+    {"at": 100, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}, "started_by": "request"}},
+    {"at": 120, "switch": "on"}
+   ]
+  },
+  {
+   "variant": "b",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 80, "switch": "off"},
+    {"at": 100, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": null, "switch_job": {"conclusion": "success"}, "started_by": "request"}},
+    {"at": 120, "switch": "on"}
+   ]
+  }
+ ]
+}

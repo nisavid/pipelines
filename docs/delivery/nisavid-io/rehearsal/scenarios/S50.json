@@ -1,0 +1,69 @@
+{
+ "id": "S50",
+ "title": "Uncertain latest main, then its own newest run ends otherwise",
+ "extra": true,
+ "comment": "INPUTS: The deploy of the latest main to the live site stopped. The log of that deploy names no part, so that commit is uncertain. A later run of that same commit, which someone asked for, then ended as failed, partial, or cancelled while waiting. The latest main is (a) A, with no other commit, or (b) B, after A's run had failed before its deploy.",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "later run failed",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 40, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "later run partial",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 40, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-out", "exit": 1}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "later run cancelled while waiting",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 40, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": []}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run failed",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run partial",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-out", "exit": 1}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run cancelled while waiting",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 15, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Install dependencies", "conclusion": "failure"}]}, "cause": {"change_at_fault": false, "checks_still_fail": false}}},
+    {"at": 20, "merge": "B"},
+    {"at": 40, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": []}, "cause": {"change_at_fault": false, "checks_still_fail": false}, "started_by": "request"}}
+   ]
+  }
+ ]
+}

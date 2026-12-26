@@ -1,0 +1,46 @@
+{
+ "id": "S52",
+ "title": "Later run of a delivered commit that finishes its deploy",
+ "extra": true,
+ "comment": "INPUTS: A is recorded as delivered. Someone asks for another run of A, and its deploy finishes without error. That run's own check (a) gets no usable reply, and a later read then names X, which does not contain A; (b) names X; (c) gets the home page; or (d) names A.",
+ "commits": {"X": [], "A": ["X"]},
+ "cases": [
+  {
+   "variant": "a",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}, "started_by": "request"}},
+    {"at": 95, "read": {"serves": "X"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "X"}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "c",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "home page"}, "started_by": "request"}}
+   ]
+  },
+  {
+   "variant": "d",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}, "started_by": "request"}}
+   ]
+  }
+ ]
+}

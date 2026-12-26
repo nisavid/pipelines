@@ -1,0 +1,64 @@
+{
+ "id": "S24",
+ "title": "Stopped deploy, later read",
+ "commits": {"X": [], "A": ["X"]},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "after S11",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-named", "exit": 1}]}}},
+    {"at": 35, "read": {"serves": "A"}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "after S12",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 35, "read": {"serves": "A"}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "after S14",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-out", "exit": 130}]}}},
+    {"at": 35, "read": {"serves": "A"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "after S11",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-named", "exit": 1}]}}},
+    {"at": 35, "read": {"serves": "X"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "after S12",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 35, "read": {"serves": "X"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "after S14",
+   "last_recorded_delivery": "X",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-out", "exit": 130}]}}},
+    {"at": 35, "read": {"serves": "X"}}
+   ]
+  }
+ ]
+}

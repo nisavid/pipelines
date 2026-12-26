@@ -1,0 +1,53 @@
+{
+ "id": "S41",
+ "title": "Stopped deploy, then a later deploy that is not confirmed",
+ "extra": true,
+ "comment": "INPUTS: Main is A, B. A's deploy to the live site stopped, and A is uncertain. B's deploy finished without error but was not confirmed. A later read, made (a) when an agent was asked for status or (b) after B's deploy, names A.",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "A's log names no part",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 75, "read": {"serves": "A"}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "A's log shows both parts out",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-out", "exit": 130}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 75, "read": {"serves": "A"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "A's log names no part",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 75, "read": {"serves": "A", "after_deploy_of": "B"}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "A's log shows both parts out",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "cancelled", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "cancelled", "log": "both-out", "exit": 130}]}}},
+    {"at": 40, "merge": "B"},
+    {"at": 70, "run": {"commit": "B", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 75, "read": {"serves": "A", "after_deploy_of": "B"}}
+   ]
+  }
+ ]
+}

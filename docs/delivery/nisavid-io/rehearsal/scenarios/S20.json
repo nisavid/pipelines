@@ -1,0 +1,61 @@
+{
+ "id": "S20",
+ "title": "Later run of the same commit does not finish",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "variant": "a",
+   "case": "later run partial",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-out", "exit": 1}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "later run failed",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "neither-out", "exit": 1}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "a",
+   "case": "later run uncertain",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "A"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run partial",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "function-out-pages-not-out", "exit": 1}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run failed",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "failure", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "failure", "log": "neither-out", "exit": 1}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  },
+  {
+   "variant": "b",
+   "case": "later run uncertain",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "error"}}},
+    {"at": 90, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}, "started_by": "request", "cause": {"change_at_fault": false, "checks_still_fail": false}}}
+   ]
+  }
+ ]
+}

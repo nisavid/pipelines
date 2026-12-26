@@ -1,0 +1,21 @@
+{
+ "id": "S12",
+ "title": "Uncertain, no part named",
+ "commits": {"A": []},
+ "cases": [
+  {
+   "case": "log ends early",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "no-part-named", "exit": 124}]}}}
+   ]
+  },
+  {
+   "case": "log missing",
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "timed_out", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "timed_out", "log": "missing", "exit": 124}]}}}
+   ]
+  }
+ ]
+}

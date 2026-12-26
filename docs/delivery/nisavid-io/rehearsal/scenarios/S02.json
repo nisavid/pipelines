@@ -1,0 +1,14 @@
+{
+ "id": "S02",
+ "title": "Delivered, later commit served",
+ "commits": {"A": [], "B": ["A"]},
+ "cases": [
+  {
+   "timeline": [
+    {"at": 0, "merge": "A"},
+    {"at": 25, "merge": "B"},
+    {"at": 30, "run": {"commit": "A", "checks": {"conclusion": "success"}, "deploy_job": {"conclusion": "success", "steps": [{"name": "Deploy Hosting and Functions", "conclusion": "success", "log": "finished", "exit": 0}]}, "own_check": {"serves": "B"}}}
+   ]
+  }
+ ]
+}

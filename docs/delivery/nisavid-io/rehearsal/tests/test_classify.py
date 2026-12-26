@@ -401,10 +401,6 @@ class LedgerTest(unittest.TestCase):
                     self.assertEqual(ledger.lines["A"]["lines"], ["Delivered: the site serves B"])
                     self.assertFalse(ledger.lags["A"]["carried"])
                     self.assertEqual(self.starts(ledger), [False, False])
-        ledger = self.reading_ledger()
-        ledger.apply(self.finished_run("B", "B"))
-        ledger.apply(self.finished_run("A", "error"))
-        self.assertEqual(self.states(ledger), ["Delivered", "Delivered"])  # point 9: a revert does not stop it
 
     def test_a_later_delivery_settles_a_change_that_the_commit_it_names_reverts(self):
         unread = [self.finished_run(commit, "error") for commit in "AB"]

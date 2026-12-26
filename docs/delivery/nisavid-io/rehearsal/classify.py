@@ -22,7 +22,7 @@ PARTS = ("function", "pages")
 
 DELIVERED, FAILED, PARTIAL, UNCERTAIN = "Delivered", "Failed", "Partial", "Uncertain"
 SUPERSEDED, WAITING, OFF = "Superseded", "Cancelled while waiting", "Switched off"
-NOT_DELIVERED, UNDECIDED, NO_RECORD = "Not delivered", "Undecided", "No record"
+NOT_DELIVERED, NO_RECORD = "Not delivered", "No record"
 
 OUT, NOT_OUT, NOTHING, NOT_NAMED = "went out", "did not go out", "nothing to send", "not named"
 
@@ -178,7 +178,6 @@ class Ledger:
         self.lags = {}
         self.lines = {}              # commit: its newest line
         self.line_run = {}           # commit: event number of the run that wrote its line
-        self.undecided = {}          # commit: what point 9 leaves open
         self.stopped_uncertain = {}  # commit: whether its newest run that was not skipped stopped as uncertain
         self.handed_over = set()     # commits whose recovery run was skipped because of a newer commit
         self.under_way = {}          # run that has not ended, as run_key names it: whether its deploy has finished

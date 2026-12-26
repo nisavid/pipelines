@@ -6,7 +6,7 @@ The site was read at commit [`8628d38`](https://github.com/nisavid/nisavid.io/tr
 
 ## Records and recoveries
 
-"Redeploy" is the redeploy of the latest main. "Contains" means that the commit is in the other commit's git history, subject to point 9. The delivery agent (point 10) starts every recovery in the table below. A commit's "own deploy" is the deploy of the run that gave the commit its present line; this definition is the plan's own, because the answers do not say which deploy counts when a commit has more than one. A commit is "recorded as delivered" once any of its `delivery/change` statuses is a Delivered line, even if a newer one says something else. No rule here takes a Delivered line back, also not after a rollback or a revert. The answers say that a later run does not undo a recorded delivery; looking for it in all of the commit's statuses is this plan's own. The scenario ids are those of the rehearsal.
+"Redeploy" is the redeploy of the latest main. "Contains" means that the commit is in the other commit's git history, also where a later commit reverts the change (point 9). The delivery agent (point 10) starts every recovery in the table below. A commit's "own deploy" is the deploy of the run that gave the commit its present line; this definition is the plan's own, because the answers do not say which deploy counts when a commit has more than one. A commit is "recorded as delivered" once any of its `delivery/change` statuses is a Delivered line, even if a newer one says something else. No rule here takes a Delivered line back, also not after a rollback or a revert. The answers say that a later run does not undo a recorded delivery; looking for it in all of the commit's statuses is this plan's own. The scenario ids are those of the rehearsal.
 
 ### Start conditions
 
@@ -155,7 +155,7 @@ Each of the three merges is itself a production deploy under the present workflo
 
 ## Open points
 
-Points 1 to 11 are those of nisavid/pipelines#94, in its order; the last five are cases the answers leave open or do not fit. "Rule chosen" means that this plan settles, by a rule of its own, what the answers do not settle on that point. A rule that holds until Ivan answers or until something is observed is also the plan's own. Neither mark covers a rule that the answers give, whether or not the row says so. "CLI" is firebase-tools 15.34.0, and "workflow" is [the site's deployment workflow](https://github.com/nisavid/nisavid.io/blob/8628d38449b543d25219cd12ef1a950cb3ba874d/.github/workflows/firebase-deploy.yml).
+Points 1 to 11 are those of nisavid/pipelines#94, in its order; the last five are cases the answers leave open or do not fit. "Rule chosen" means that this plan settles, by a rule of its own, what the answers do not settle on that point. A rule that holds until something is observed is also the plan's own. "Settled by Ivan" marks a point that he has since answered. Neither mark covers a rule that the answers give, whether or not the row says so. "CLI" is firebase-tools 15.34.0, and "workflow" is [the site's deployment workflow](https://github.com/nisavid/nisavid.io/blob/8628d38449b543d25219cd12ef1a950cb3ba874d/.github/workflows/firebase-deploy.yml).
 
 | Point | How it is settled | Handling |
 | --- | --- | --- |

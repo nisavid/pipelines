@@ -156,7 +156,7 @@ The freeze, that comparison, and the equality with earlier output are reported h
 | Extra: the expected table has no such scenario | 7 | S41, S42 |
 
 - **S32:** the expected row keeps the switch line on both A and B. The plan gives B its Delivered line, because the catch-up is a later run of B itself. The comparison found that the expected row reads the answers too widely for B, so the plan's reading stands.
-- **S41 and S42:** five of the seven extra cases are consistent with the answers. In the other two, S41(a), B's outcome is consistent, but the answers read literally would make A "Not delivered", and the plan keeps A uncertain. The plan says so, and lists it among the points that need Ivan's decision.
+- **S41 and S42:** five of the seven extra cases are consistent with the answers. In the other two, S41(a), B's outcome is consistent, but the answers read literally would make A "Not delivered", and the plan keeps A uncertain. Ivan chose that reading: A stays uncertain.
 - **S43 to S57:** these 30 cases were added after that comparison, which did not judge them. The frozen table has no rows for them.
 
 The scenario table shows what S41 to S57 cover. S56 and S57 show the plan's "Switched off" row for a skipped commit that is already delivered, by itself (S56) or through a later one (S57). Unit tests also cover the rules that S52 to S57 show:

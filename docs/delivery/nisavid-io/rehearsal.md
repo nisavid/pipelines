@@ -61,7 +61,7 @@ python3 -I -B docs/delivery/nisavid-io/rehearsal/compare.py docs/delivery/nisavi
 
 ## Recorded runs
 
-- **Unit tests:** `Ran 55 tests in 1.309s`, `OK`.
+- **Unit tests:** `Ran 59 tests in 1.331s`, `OK`. One of them, `test_the_copy_in_the_agent_docs_text_equals_the_plans_list`, reads the plan and checks that its start conditions and their copy in the agent docs text are the same list.
 - **Static server:** `57 scenarios, 147 cases. Scenarios by server: no read in the scenario 22, no reply 20, static server 34`. A scenario that uses two servers counts twice.
 - **Emulator:** the same 57 scenarios and 147 cases, with the emulator in place of the static server in those 34 scenarios. Every case equals its case in the static run in every field, apart from the name of the server. The scenario table below holds for both runs.
 - **What the emulator served:** where the revision file is absent, and for an unknown path, it served the home page. It served the revision file where there is one, and `robots.txt` with its own content. It also served a dot-named file, which the static server does not.
@@ -140,6 +140,8 @@ The third column says how the state was produced:
 | S56 | Switched back on, after a later run of A, which is delivered, was skipped while deploys were off; before that, B's deploy (a) finished unconfirmed or (b) stopped as uncertain | Site read; in (a) also a no-reply port; stub log; in (b), for B, a stopped-deploy log, assumed shape | A stays "Delivered: the site serves A", and the switch line is in the skipped run's summary only. B is "Uncertain: not claimed as delivered". Recovery: (a) catch-up, starts; (b) a catch-up is due, but nothing starts. |
 | S57 | Switched back on, after a later run of A was skipped while deploys were off; A had failed, B had delivered it, and C's deploy had finished unconfirmed | Site read; no-reply port; stub log | A keeps its "failed at" line and its carried lag, and the switch line is in the skipped run's summary only. B is "Delivered: the site serves B", and C is "Uncertain: not claimed as delivered". Recovery: catch-up, starts. |
 
+**S31:** The run's color is not an input to the rules, so both variants give the classifier the same data.
+
 ## Expected against actual
 
 The [expected outcomes](rehearsal/expected.md) for S01 to S40 were written from [Ivan's answers](https://github.com/nisavid/pipelines/issues/30#issuecomment-8076789978) and nisavid/pipelines#94 before the rehearsal scripts existed, and were then frozen. An independent comparison judged them by meaning against the output for S01 to S42, 117 cases. It was made on an earlier revision of the rehearsal scripts and of the plan, and the counts below are its counts. In both runs recorded above, the outcome of each of those 117 cases is the same as in the output that was compared.
@@ -172,7 +174,7 @@ The stand-in cannot show these:
 
 - What a real stopped deploy logs. The shape of every stopped-deploy log here is assumed.
 - That a dot-named file stays out of a release. The emulator served such a file, because it does not apply the ignore list. The static server leaves it out only because it applies that list itself.
-- Whether one commit contains another in real git history. The commit ids are made up, and the fixtures say which commit contains which. For the same reason, it does not show the fetch of main before that check.
+- Whether one commit contains another in real git history. The commit ids are made up, and the fixtures say which commit contains which. The rehearsal has no fetch of main that can fail: it treats every id that git does not know as unknown after a fetch that succeeded, so the plan's rule for a failed fetch is not shown.
 - The five-minute retry of the run's own check. Here it is two immediate attempts.
 - The built site. Its home page is a stand-in.
 - Caching.
@@ -189,18 +191,21 @@ Only a unit test covers these cases:
 - **An unconfirmed and a stopped deploy of the latest main, in both orders, with another commit's redeploy due:** `test_the_newest_of_an_unconfirmed_and_a_stopped_deploy_decides_the_hold`.
 - **A skipped run of the held commit itself while deploys are off:** `test_nothing_starts_while_the_latest_main_is_uncertain_after_a_stopped_deploy`. S56(b) has a skipped run of an older commit.
 - **A redeploy that is itself partial:** `test_a_partial_redeploy_is_followed_by_another`.
-- **A newer commit's deploy that finishes, unconfirmed, before an older commit's run fails:** `test_an_unconfirmed_deploy_of_the_latest_main_is_not_a_hold`. The older commit's redeploy starts.
+- **A newer commit's deploy that finishes, unconfirmed, before an older commit's run fails:** `test_an_unconfirmed_deploy_of_the_latest_main_is_not_a_hold`.
 - **A catch-up that was carried out, followed by a merge whose run fails:** `test_a_catch_up_that_was_served_is_not_due_again_after_the_next_merge_fails`.
-- **A commit that merges while a deploy is running, when a catch-up is due:** `test_a_deploy_counts_for_a_catch_up_if_its_commit_was_the_latest_main_as_it_ended`. The rehearsal judges which commit was the latest main at the end of the deploy, not at its start.
+- **A commit that merges while a deploy is running, when a catch-up is due:** `test_a_deploy_counts_for_a_catch_up_if_its_commit_was_the_latest_main_as_it_ended`.
 - **A read that settles a commit whose redeploy already waits for a fix:** `test_a_read_that_settles_a_commit_keeps_the_cause_of_its_redeploy`.
 - **A commit whose first run ends, without a read, after a later commit has delivered it:** `test_a_run_without_a_read_writes_the_lag_of_a_commit_already_carried`.
 - **A read that names an older, uncertain commit after a later one was delivered:** `test_the_last_recorded_delivery_never_moves_to_an_older_commit`. One read can settle the older commit as delivered and also report "Differs", because the later commit is the last recorded delivery.
+- **A read after a commit's deploy finished unconfirmed and a later run of it stopped as uncertain:** `test_a_read_settles_a_commit_by_the_deploy_that_gave_it_its_line`.
+- **The same, when the redeploy that such a read brings also stops as uncertain, and another read follows:** `test_a_read_settles_nothing_once_a_stopped_redeploy_gave_the_commit_its_line`.
+- **An older commit whose last run fails after a later commit has delivered it, while the latest main is unconfirmed:** `test_no_recovery_for_a_commit_that_a_later_one_delivered`, which also covers the rule that S54 shows.
+- **A catch-up that is due while the latest main needs a fix:** `test_a_catch_up_waits_while_the_latest_main_needs_a_fix`.
 
 Neither a scenario nor a test covers these cases, which follow from the rules as the classifier applies them:
 
-- **After a newer commit ends the hold:** if that commit's run then fails before its deploy, an older commit's redeploy can start.
 - **A commit pushed without a pull request:** its lag starts with the run that its push created.
 - **An uncertain commit whose later run fails after the latest main was deployed:** nothing starts if that deploy came after the run that gave the uncertain commit its line.
 - **An older commit's cause after a newer commit has fixed it:** if the newer commit's run then fails for an outside cause, the older redeploy waits for a fix while the newer one starts. It is the same deploy, so nothing is lost.
 - **The same, for a commit that a read has settled as "Not delivered":** the cause that it keeps can also make its redeploy wait while the newer commit's starts, and it is again the same deploy.
-- **A commit whose redeploy is cancelled while its catch-up is still due:** the cause of the cancelled redeploy does not hold the catch-up back. Only the causes of what is still due for that commit, and those of the latest main, count.
+- **A commit whose redeploy, which needed a fix first, is cancelled while its catch-up is still due.**

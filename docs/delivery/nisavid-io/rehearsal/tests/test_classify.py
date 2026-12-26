@@ -143,10 +143,10 @@ class LineTest(unittest.TestCase):
 
 
 class LedgerTest(unittest.TestCase):
-    def ledger(self, **extra):
+    def ledger(self, merged="AB", **extra):
         scenario = {"commits": {"X": [], "A": ["X"], "B": ["A"], "C": ["B"]}, **extra}
         ledger = classify.Ledger(scenario, {}, None, None)
-        for commit in "AB":
+        for commit in merged:
             ledger.apply({"merge": commit})
         return ledger
 
@@ -332,7 +332,7 @@ class LedgerTest(unittest.TestCase):
         ledger.under_way.clear()
         self.assertEqual(self.starts(ledger), [False, False])
 
-    def reading_ledger(self, **extra):
+    def reading_ledger(self, merged="AB", **extra):
         """A ledger whose reads give what an event's "serves" says, without a server."""
         def read_revision(serves, _timeout):
             if serves == "error":
@@ -342,7 +342,7 @@ class LedgerTest(unittest.TestCase):
         patcher = mock.patch.object(classify, "read_revision", read_revision)
         patcher.start()
         self.addCleanup(patcher.stop)
-        ledger = self.ledger(**extra)
+        ledger = self.ledger(merged, **extra)
         ledger.recorded = "X"
         ledger.stage, ledger.run_deploy = lambda event: event["serves"], lambda step: step.get("log")
         return ledger
@@ -401,6 +401,46 @@ class LedgerTest(unittest.TestCase):
         ledger.apply(self.failed_run("C"))
         self.assertEqual(self.starts(ledger, "ABC"), [False, False, True])
         self.assertEqual(ledger.recovery("A")["recovery"], "None")
+        for earlier_runs in ([], [self.failed_run("A")]):  # the last run of A ends after every deploy
+            with self.subTest(earlier_runs=len(earlier_runs)):
+                ledger = self.reading_ledger("ABC")
+                for event in (*earlier_runs, self.finished_run("B", "B"), self.finished_run("C", "error"),
+                              self.failed_run("A")):
+                    ledger.apply(event)
+                self.assertEqual(self.states(ledger, "ABC"), ["Failed", "Delivered", "Uncertain"])
+                self.assertEqual(self.starts(ledger, "ABC"), [False] * 3)
+                self.assertEqual(ledger.recovery("A")["reasons"], [
+                    "a later commit that contains it is recorded as delivered"])
+
+    def unconfirmed_then_stopped(self):
+        """A, the latest main, has a deploy that was not confirmed, and then one that stopped as uncertain."""
+        ledger = self.reading_ledger("A")
+        ledger.apply(self.finished_run("A", "error"))
+        ledger.apply(self.stopped_run("A", ""))
+        self.assertEqual(ledger.lines["A"]["state"], "Uncertain")
+        self.assertTrue(ledger.is_held("A"))
+        return ledger
+
+    def test_a_read_settles_a_commit_by_the_deploy_that_gave_it_its_line(self):
+        for served, state, recovery in (("X", "Not delivered", ("Redeploy", True)),
+                                        ("A", "Delivered", ("None", False))):
+            with self.subTest(served=served):
+                ledger = self.unconfirmed_then_stopped()
+                ledger.apply({"read": {"serves": served}})
+                self.assertEqual(ledger.lines["A"]["state"], state)
+                self.assertFalse(ledger.is_held("A"))
+                decision = ledger.recovery("A")
+                self.assertEqual((decision["recovery"], decision["starts"]), recovery)
+
+    def test_a_read_settles_nothing_once_a_stopped_redeploy_gave_the_commit_its_line(self):
+        ledger = self.unconfirmed_then_stopped()
+        ledger.apply({"read": {"serves": "X"}})
+        ledger.apply({"start": {"for": "A"}})
+        ledger.apply(self.stopped_run("A", "", started_by="recovery"))
+        ledger.apply({"read": {"serves": "X"}})
+        self.assertEqual(ledger.lines["A"]["state"], "Uncertain")
+        self.assertTrue(ledger.is_held("A"))
+        self.assertEqual(self.starts(ledger, "A"), [False])
 
     def test_an_id_that_git_does_not_know_is_a_read_of_a_commit_that_contains_nothing(self):
         ledger = self.reading_ledger()
@@ -466,6 +506,18 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(self.starts(ledger, "BC"), [False, True])
         self.assertEqual(ledger.recovery("B")["reasons"], [
             "a deploy of what was then the latest main has finished since the skip"])
+
+    def test_a_catch_up_waits_while_the_latest_main_needs_a_fix(self):
+        for at_fault in (True, False):
+            with self.subTest(at_fault=at_fault):
+                ledger = self.reading_ledger()
+                self.skip_while_off(ledger, "A")
+                ledger.apply(self.stopped_run("B", ERROR, cause={"change_at_fault": at_fault}))
+                self.assertEqual(ledger.lines["B"]["lines"][0], "Not delivered: failed at " + classify.DEPLOY_STEP)
+                decision = ledger.recovery("A")
+                self.assertEqual((decision["recovery"], decision["starts"]), ("Catch-up deploy", not at_fault))
+                self.assertEqual(decision["reasons"], ["a catch-up is due"] + [
+                    "a fix comes first: the change caused the failure"] * at_fault)
 
     def test_a_deploy_counts_for_a_catch_up_if_its_commit_was_the_latest_main_as_it_ended(self):
         for merged_during_the_deploy, expected in ((False, False), (True, True)):

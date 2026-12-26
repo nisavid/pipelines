@@ -175,7 +175,7 @@ The stand-in cannot show these:
 - What a real stopped deploy logs. The shape of every stopped-deploy log here is assumed.
 - That a dot-named file stays out of a release. The emulator served such a file, because it does not apply the ignore list. The static server leaves it out only because it applies that list itself.
 - Whether one commit contains another in real git history. The commit ids are made up, and the fixtures say which commit contains which. The rehearsal has no fetch of main that can fail: it treats every id that git does not know as unknown after a fetch that succeeded, so the plan's rule for a failed fetch is not shown.
-- Two record jobs that write to one commit at the same time. The rehearsal takes one event at a time, so the plan's rule to read the commit's statuses just before and just after a write is not shown.
+- Two record jobs that write to one commit at the same time. The rehearsal takes one event at a time, so it does not show a line written over a Delivered line, the plan's rule that then writes the Delivered line again, or the two things that the plan says an overlap can still leave. It does show that a later run which ends after the delivery leaves the commit delivered (S20(a) and S52).
 - Every run that someone asked for, for as long as it is going. The rehearsal learns of such a run only when its deploy finishes or, without that event, when the run ends. Until then, start condition 2 does not wait for it. The rehearsal also does not tell apart two such runs of one commit that overlap.
 - The five-minute retry of the run's own check. Here it is two immediate attempts.
 - The built site. Its home page is a stand-in.

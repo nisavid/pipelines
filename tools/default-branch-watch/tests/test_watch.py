@@ -1002,6 +1002,12 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.ledger(), after)
         self.assertEqual(item_ids(self.scan(self.red_gh(private=True), at(25))[1]), mine)
         self.assertEqual(self.ledger(), after)
+        # A green this login reads closes its own entry only.
+        green = self.red_gh(private=True)
+        green.runs[runs_path("o/r", "abc")][0].append(check_run(2, "ci", "success", "2026-12-26T00:00:00Z"))
+        self.assertEqual(self.scan(green, at(27))[:2], (0, ""))
+        self.assertEqual(self.entries_by_id(), {theirs: before})
+        self.assertEqual([entry["id"] for entry in self.ledger()["history"]], mine)
 
     def test_a_login_name_under_another_account_id_is_another_login_and_so_is_a_new_name(self):
         self.scan(self.red_gh(), at(24))
@@ -1043,6 +1049,27 @@ class WatchTests(unittest.TestCase):
         self.assertNotIn("p/hidden", out)
         self.assertIn("below the floor", err)
         self.assertEqual(gh.calls, ["login", "rate_limit"])
+        self.assertEqual(self.ledger(), before)
+
+    def test_an_inventory_page_that_names_no_login_is_not_read_and_leaves_the_inventory_incomplete(self):
+        gh = self.two_page_gh()
+        mine = sorted(item_ids(self.scan(gh, at(24))[1]))
+        before = self.ledger()
+        gh.pages[1] = [node("p/hidden", "ccc", protection=["ci"], private=True)]
+        original = gh.graphql
+
+        def nameless(query, cursor=None):
+            reply = original(query, cursor=cursor)
+            if cursor:
+                del reply["data"]["viewer"]["login"]
+            return reply
+        gh.graphql = nameless
+        gh.calls.clear()
+        code, out, err = self.scan(gh, at(25))
+        self.assertEqual((code, sorted(item_ids(out))), (1, mine))
+        self.assertIn("error: inventory: ", err)
+        self.assertNotIn("p/hidden", out)
+        self.assertFalse([call for call in gh.calls if "p/hidden" in call])
         self.assertEqual(self.ledger(), before)
 
     def test_a_login_that_changes_during_the_inventory_offers_nothing_and_saves_nothing(self):

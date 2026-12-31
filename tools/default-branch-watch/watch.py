@@ -194,7 +194,8 @@ def inventory(gh, exclusions, login):
     the exclusion list; errors; and `complete`, false when a GraphQL page failed (what was read before
     it is still returned).
 
-    Every page names the login it lists. A page that names another login than `login` raises LoginError.
+    Every page names the login it lists. A page that names another login than `login` raises LoginError,
+    whatever its repository data: the login is compared before that data is read.
     """
     inv = empty_inventory()
     cursor = None
@@ -202,14 +203,17 @@ def inventory(gh, exclusions, login):
     while True:
         try:
             viewer = gh.graphql(INVENTORY_QUERY, cursor=cursor)["data"]["viewer"]
-            page_login, data = viewer_login(viewer), viewer["repositories"]
+            if viewer_login(viewer) != login:
+                # These are another login's repositories: read on, and they would be saved and offered as this one's.
+                # Compared first, so that a page with unreadable repository data cannot pass as a failed page.
+                raise LoginError("the gh login changed during the scan, so no saved item is offered")
+            data = viewer["repositories"]
             nodes, more, cursor_next = list(data["nodes"]), data["pageInfo"]["hasNextPage"], data["pageInfo"]["endCursor"]
+        except LoginError:
+            raise
         except (WatchError,) + SHAPE_ERRORS as error:
             inv["errors"].append("inventory: %s" % error)
             return inv
-        if page_login != login:
-            # These are another login's repositories: read on, and they would be saved and offered as this one's.
-            raise LoginError("the gh login changed during the scan, so no saved item is offered")
         if more and not cursor_next:
             inv["errors"].append("inventory: GitHub reported another page without a cursor")
             return inv
@@ -506,17 +510,19 @@ def scan(args, gh, moment):
     for entry in state["entries"].values():
         if is_own(entry, login) and entry["repo"] in inv["private"]:  # also when its rules could not be read
             entry["private"] = inv["private"][entry["repo"]]
+    unread = set(inv["unread"])
     for repo in inv["covered"]:
         try:
             ids, absent = update_ledger(gh, state, repo, moment, login)
         except (WatchError,) + SHAPE_ERRORS as error:
             errors.append("%s: %s" % (repo["repo"], error))
+            unread.add(repo["repo"])  # its open items stay offered, also one raised on a former default branch
             continue
         summary["read_repos"] += 1
         summary["read_checks"] += len(repo["required"])
         summary["new"] += len(ids)
         summary["missing"] += ["%s: %s" % (repo["repo"], check) for check in absent]
-    items = offered(state, moment, inv["covered"], set(inv["unread"]), inv["complete"], exclusions, login)
+    items = offered(state, moment, inv["covered"], unread, inv["complete"], exclusions, login)
     summary.update(covered=len(inv["covered"]), excluded=len(inv["excluded"]),
                    checks=sum(len(r["required"]) for r in inv["covered"]))
     if inv["complete"]:

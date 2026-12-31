@@ -919,6 +919,27 @@ class WatchTests(unittest.TestCase):
         self.assertEqual((code, item_ids(out)), (1, old))
         self.assertIn("branch: main", out)
 
+    def test_a_failed_check_read_after_a_default_branch_switch_still_offers_the_old_branchs_pending_entry(self):
+        gh = self.red_gh()
+        old = item_ids(self.scan(gh, at(20))[1])
+        self.assertEqual(len(old), 1)
+        before = self.ledger()
+        gh.pages = [[node("o/r", "bbb", protection=["ci"], branch="trunk")]]
+        gh.rules[rules_path("o/r", "trunk")] = [[]]
+        gh.runs[runs_path("o/r", "bbb")] = [[check_run(2, "ci", "success", "2026-12-02T00:00:00Z")]]
+        # The new branch's checks cannot be read, so nothing says the failure is gone: the entry is offered.
+        gh.failing = {runs_path("o/r", "bbb")}
+        code, out, err = self.scan(gh, at(21))
+        self.assertEqual((code, item_ids(out)), (1, old))
+        self.assertIn("branch: main", out)
+        self.assertIn("error: o/r: ", err)
+        self.assertEqual(self.ledger(), before)
+        self.assertIn("repos=0 checks=0 new=0 offered=1 errors=1", self.log_lines()[-1])
+        # Once the new branch is read, the entry raised on the old one has left coverage and is not offered.
+        gh.failing = set()
+        self.assertEqual(self.scan(gh, at(22)), (0, "", ""))
+        self.assertEqual(self.ledger(), before)
+
     def test_another_logins_entry_is_not_offered_or_changed_when_the_inventory_is_incomplete(self):
         theirs = item_ids(self.scan(self.red_gh(repo="p/hidden", login=OTHER, private=True), at(23))[1])
         self.assertEqual(len(theirs), 1)
@@ -1094,6 +1115,55 @@ class WatchTests(unittest.TestCase):
         self.assertFalse([call for call in gh.calls if "p/hidden" in call])
         self.assertEqual(self.ledger(), before)
         self.assertIn("offered=0 errors=1", self.log_lines()[-1])
+
+    MALFORMED = {  # repository data that an inventory page cannot be read from
+        "no repository data": None,
+        "no node list": {"pageInfo": {"hasNextPage": False, "endCursor": None}},
+        "a null node list": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": None},
+        "no page information": {"nodes": []},
+    }
+
+    def gh_with_a_malformed_second_page(self, repositories, login=FIRST):
+        """Two pages: the second names `login` and has `repositories` as its repository data."""
+        gh = self.two_page_gh()
+        original = gh.graphql
+
+        def malformed(query, cursor=None):
+            if cursor:
+                gh.login = login
+            reply = original(query, cursor=cursor)
+            if cursor:
+                reply["data"]["viewer"]["repositories"] = repositories
+            return reply
+        gh.graphql = malformed
+        return gh
+
+    def test_a_malformed_inventory_page_that_names_another_login_offers_nothing_and_saves_nothing(self):
+        self.assertEqual(len(item_ids(self.scan(self.two_page_gh(), at(24))[1])), 2)
+        before = self.ledger()
+        for label, repositories in self.MALFORMED.items():
+            with self.subTest(label):
+                gh = self.gh_with_a_malformed_second_page(repositories, login=OTHER)
+                code, out, err = self.scan(gh, at(25))
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("error: the gh login changed during the scan", err)
+                self.assertNotIn("error: inventory: ", err)
+                self.assertFalse([call for call in gh.calls if "check-runs" in call])
+                self.assertEqual(self.ledger(), before)
+                self.assertIn("offered=0 errors=1", self.log_lines()[-1])
+
+    def test_a_malformed_inventory_page_that_names_the_expected_login_leaves_the_inventory_incomplete(self):
+        mine = sorted(item_ids(self.scan(self.two_page_gh(), at(24))[1]))
+        self.assertEqual(len(mine), 2)
+        before = self.ledger()
+        for label, repositories in self.MALFORMED.items():
+            with self.subTest(label):
+                code, out, err = self.scan(self.gh_with_a_malformed_second_page(repositories), at(25))
+                self.assertEqual((code, sorted(item_ids(out))), (1, mine))
+                self.assertIn("error: inventory: ", err)
+                self.assertNotIn("the gh login changed", err)
+                self.assertEqual(self.ledger(), before)
+                self.assertIn("offered=2 errors=1", self.log_lines()[-1])
 
 
 if __name__ == "__main__":

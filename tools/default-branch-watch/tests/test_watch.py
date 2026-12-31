@@ -940,6 +940,24 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.scan(gh, at(22)), (0, "", ""))
         self.assertEqual(self.ledger(), before)
 
+    def test_a_failed_check_read_offers_a_pending_entry_whose_check_is_no_longer_required(self):
+        gh = self.red_gh()
+        old = item_ids(self.scan(gh, at(20))[1])
+        self.assertEqual(len(old), 1)
+        before = self.ledger()
+        gh.pages = [[node("o/r", "bbb", protection=["lint"])]]
+        gh.runs[runs_path("o/r", "bbb")] = [[check_run(2, "lint", "success", "2026-12-02T00:00:00Z")]]
+        gh.failing = {runs_path("o/r", "bbb")}
+        code, out, err = self.scan(gh, at(21))
+        self.assertEqual((code, item_ids(out)), (1, old))
+        self.assertIn("error: o/r: ", err)
+        self.assertNotIn("error: inventory: ", err)
+        self.assertEqual(self.ledger(), before)
+        # Once the checks are read, "ci" is known to have left coverage.
+        gh.failing = set()
+        self.assertEqual(self.scan(gh, at(22)), (0, "", ""))
+        self.assertEqual(self.ledger(), before)
+
     def test_another_logins_entry_is_not_offered_or_changed_when_the_inventory_is_incomplete(self):
         theirs = item_ids(self.scan(self.red_gh(repo="p/hidden", login=OTHER, private=True), at(23))[1])
         self.assertEqual(len(theirs), 1)

@@ -28,9 +28,13 @@ GH_TIMEOUT_SECONDS = 120
 # What an unexpected reply shape raises; each read boundary turns it into one error.
 SHAPE_ERRORS = (LookupError, TypeError, ValueError, AttributeError)
 
+LOGIN_QUERY = "query { viewer { login databaseId } }"
+
 INVENTORY_QUERY = """
 query($cursor: String) {
   viewer {
+    login
+    databaseId
     repositories(first: 50, after: $cursor, ownerAffiliations: OWNER, isArchived: false) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -54,6 +58,10 @@ class WatchError(Exception):
 
 class NotFound(WatchError):
     """GitHub answered 404."""
+
+
+class LoginError(WatchError):
+    """The scan cannot tell which login it runs as, so it offers no saved entry."""
 
 
 class Gh:
@@ -123,10 +131,35 @@ def is_excluded(full_name, exclusions):
     return full in exclusions or full.rsplit("/", 1)[-1] in exclusions
 
 
+def viewer_login(viewer):
+    """The login a GraphQL reply names as its viewer, as the two fields an entry records."""
+    name, account = viewer["login"], viewer["databaseId"]
+    if not isinstance(name, str) or not name or isinstance(account, bool) or not isinstance(account, int):
+        raise ValueError("reply without a login name and an account id")
+    return {"login": name, "login_id": account}
+
+
+def read_login(gh):
+    """The login `gh` runs as. It costs no core request, so a scan reads it before the quota check."""
+    try:
+        return viewer_login(gh.graphql(LOGIN_QUERY)["data"]["viewer"])
+    except (WatchError,) + SHAPE_ERRORS as error:
+        raise LoginError("login unreadable, so no saved item is offered: %s" % error)
+
+
+def is_own(entry, login):
+    """Whether this login made the entry. An entry that records no login, as none did at first, is not its own.
+
+    The name and the account id must both match: a name can be changed, and then taken by another account.
+    """
+    return entry.get("login") == login["login"] and entry.get("login_id") == login["login_id"]
+
+
 def check_quota(gh):
     remaining = gh.rest("rate_limit")["resources"]["core"]["remaining"]
     if remaining < QUOTA_FLOOR:
-        raise WatchError("GitHub core quota is %d, below the floor of %d; no read was made" % (remaining, QUOTA_FLOOR))
+        raise WatchError("GitHub core quota is %d, below the floor of %d; only the login was read" % (
+            remaining, QUOTA_FLOOR))
 
 
 def required_checks(gh, node):
@@ -153,24 +186,30 @@ def empty_inventory():
     return {"covered": [], "excluded": [], "unread": [], "seen": [], "private": {}, "errors": [], "complete": False}
 
 
-def inventory(gh, exclusions):
+def inventory(gh, exclusions, login):
     """Read the owner's repositories. Returns a dict:
 
     covered: repositories with required checks in force; unread: names whose rules could not be read;
     seen: every name listed; private: whether each listed name is private; excluded: names left out by
     the exclusion list; errors; and `complete`, false when a GraphQL page failed (what was read before
     it is still returned).
+
+    Every page names the login it lists. A page that names another login than `login` raises LoginError.
     """
     inv = empty_inventory()
     cursor = None
     unidentified = False
     while True:
         try:
-            data = gh.graphql(INVENTORY_QUERY, cursor=cursor)["data"]["viewer"]["repositories"]
+            viewer = gh.graphql(INVENTORY_QUERY, cursor=cursor)["data"]["viewer"]
+            page_login, data = viewer_login(viewer), viewer["repositories"]
             nodes, more, cursor_next = list(data["nodes"]), data["pageInfo"]["hasNextPage"], data["pageInfo"]["endCursor"]
         except (WatchError,) + SHAPE_ERRORS as error:
             inv["errors"].append("inventory: %s" % error)
             return inv
+        if page_login != login:
+            # These are another login's repositories: read on, and they would be saved and offered as this one's.
+            raise LoginError("the gh login changed during the scan, so no saved item is offered")
         if more and not cursor_next:
             inv["errors"].append("inventory: GitHub reported another page without a cursor")
             return inv
@@ -325,8 +364,22 @@ def save_state(state_dir, state):
     os.replace(tmp, path)
 
 
-def entry_key(repo, check):
-    return "%s::%s" % (repo, check)
+def own_key(state, login, repo, check):
+    """The ledger key of this login's open entry for the check on the repository's default branch, or None.
+
+    The entry's fields decide, not its key. An entry is filed under its id, so that a new one never takes the
+    place of another entry for the same check; the ledger may also hold older entries filed under `repo::check`.
+    """
+    for key, entry in state["entries"].items():
+        if (is_own(entry, login) and entry["repo"] == repo["repo"] and entry["check"] == check
+                and entry["branch"] == repo["branch"]):
+            return key
+    return None
+
+
+def print_order(entry):
+    """Items print by repository and check, as the `repo::check` keys ordered them, then by branch and id."""
+    return "%s::%s" % (entry["repo"], entry["check"]), entry["branch"], entry["id"]
 
 
 @contextlib.contextmanager
@@ -347,15 +400,17 @@ def close_entry(state, key, closed_at):
     state["history"].append(entry)
 
 
-def update_ledger(gh, state, repo, moment):
-    """Apply one repository's observations. Returns (new ids, required checks with no result)."""
-    for open_entry in state["entries"].values():
-        if open_entry["repo"] == repo["repo"]:
-            open_entry["branch"] = repo["branch"]
+def update_ledger(gh, state, repo, moment, login):
+    """Apply one repository's observations. Returns (new ids, required checks with no result).
+
+    Only this login's entries raised on the repository's present default branch are read, closed or added
+    to. Any other entry for the same check, whether another login's, one with no login, or one raised on a
+    former default branch, is left as it is, and a red check gets a new entry beside it.
+    """
     results = observe(gh, repo)
     new_ids = []
     for check, seen in sorted(results.items()):
-        key = entry_key(repo["repo"], check)
+        key = own_key(state, login, repo, check)
         entry = state["entries"].get(key)
         if entry and not seen["red"]:
             close_entry(state, key, seen["latest"]["at"])  # the head is green
@@ -367,8 +422,10 @@ def update_ledger(gh, state, repo, moment):
             continue
         first = seen["first_red"]
         ident = entry_id(state, repo["repo"], check, first["run_id"])
-        state["entries"][key] = {
+        state["entries"][ident] = {
             "id": ident,
+            "login": login["login"],
+            "login_id": login["login_id"],
             "repo": repo["repo"],
             "private": repo["private"],
             "check": check,
@@ -385,18 +442,19 @@ def update_ledger(gh, state, repo, moment):
     return new_ids, [check for check in repo["required"] if check not in results]
 
 
-def offered(state, moment, covered, unread, complete, exclusions):
-    """Open entries that need sending: still in coverage, or whose repository could not be read.
+def offered(state, moment, covered, unread, complete, exclusions, login):
+    """This login's open entries that need sending: still in coverage, or whose repository could not be read.
 
-    When the inventory is incomplete, every repository not excluded counts as unread.
+    An entry is in coverage while its check is required on the default branch and that is the branch it was
+    raised on. When the inventory is incomplete, every repository not excluded counts as unread. An entry
+    that another login made, or that records no login, is never offered.
     """
-    live = {entry_key(repo["repo"], check) for repo in covered for check in repo["required"]}
+    live = {(repo["repo"], repo["branch"], check) for repo in covered for check in repo["required"]}
     items = []
-    for key in sorted(state["entries"]):
-        entry = state["entries"][key]
+    for entry in sorted((entry for entry in state["entries"].values() if is_own(entry, login)), key=print_order):
         if is_excluded(entry["repo"], exclusions):
             continue
-        if key not in live and complete and entry["repo"] not in unread:
+        if (entry["repo"], entry["branch"], entry["check"]) not in live and complete and entry["repo"] not in unread:
             continue
         if entry["delivery"] == "pending":
             items.append(entry)
@@ -433,21 +491,24 @@ def scan(args, gh, moment):
     try:
         state = load_state(args.state_dir)
         exclusions = read_exclusions(args.exclude_file)
+        login = read_login(gh)  # before the quota check, so a quota stop still knows whose entries to offer
     except WatchError as error:
-        # Without the ledger or the exclusion list nothing can be sent safely.
+        # Without the ledger, the exclusion list or the login nothing can be sent safely.
         return [], summary, [str(error)]
     try:
         check_quota(gh)
-        inv = inventory(gh, exclusions)
+        inv = inventory(gh, exclusions, login)
         errors += inv["errors"]
+    except LoginError as error:
+        return [], summary, [str(error)]  # before any entry was touched, and nothing is saved
     except (WatchError,) + SHAPE_ERRORS as error:
         errors.append(str(error))
     for entry in state["entries"].values():
-        if entry["repo"] in inv["private"]:  # also when its rules could not be read
+        if is_own(entry, login) and entry["repo"] in inv["private"]:  # also when its rules could not be read
             entry["private"] = inv["private"][entry["repo"]]
     for repo in inv["covered"]:
         try:
-            ids, absent = update_ledger(gh, state, repo, moment)
+            ids, absent = update_ledger(gh, state, repo, moment, login)
         except (WatchError,) + SHAPE_ERRORS as error:
             errors.append("%s: %s" % (repo["repo"], error))
             continue
@@ -455,7 +516,7 @@ def scan(args, gh, moment):
         summary["read_checks"] += len(repo["required"])
         summary["new"] += len(ids)
         summary["missing"] += ["%s: %s" % (repo["repo"], check) for check in absent]
-    items = offered(state, moment, inv["covered"], set(inv["unread"]), inv["complete"], exclusions)
+    items = offered(state, moment, inv["covered"], set(inv["unread"]), inv["complete"], exclusions, login)
     summary.update(covered=len(inv["covered"]), excluded=len(inv["excluded"]),
                    checks=sum(len(r["required"]) for r in inv["covered"]))
     if inv["complete"]:

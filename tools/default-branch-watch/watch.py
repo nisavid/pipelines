@@ -29,6 +29,7 @@ GH_TIMEOUT_SECONDS = 120
 SHAPE_ERRORS = (LookupError, TypeError, ValueError, AttributeError)
 
 LOGIN_QUERY = "query { viewer { login databaseId } }"
+LOGIN_CHANGED = "the gh login changed during the scan, so no saved item is offered"
 
 INVENTORY_QUERY = """
 query($cursor: String) {
@@ -61,7 +62,7 @@ class NotFound(WatchError):
 
 
 class LoginError(WatchError):
-    """The scan cannot tell which login it runs as, so it offers no saved entry."""
+    """The scan cannot tell which login it runs as, so it offers and saves nothing."""
 
 
 class Gh:
@@ -140,11 +141,17 @@ def viewer_login(viewer):
 
 
 def read_login(gh):
-    """The login `gh` runs as. It costs no core request, so a scan reads it before the quota check."""
+    """The login `gh` runs as. It costs no core request, so a scan reads it before the quota check and after its reads."""
     try:
         return viewer_login(gh.graphql(LOGIN_QUERY)["data"]["viewer"])
     except (WatchError,) + SHAPE_ERRORS as error:
         raise LoginError("login unreadable, so no saved item is offered: %s" % error)
+
+
+def confirm_login(gh, login):
+    """Read the login again and fail if `gh` no longer answers as `login`."""
+    if read_login(gh) != login:
+        raise LoginError(LOGIN_CHANGED)
 
 
 def is_own(entry, login):
@@ -206,7 +213,7 @@ def inventory(gh, exclusions, login):
             if viewer_login(viewer) != login:
                 # These are another login's repositories: read on, and they would be saved and offered as this one's.
                 # Compared first, so that a page with unreadable repository data cannot pass as a failed page.
-                raise LoginError("the gh login changed during the scan, so no saved item is offered")
+                raise LoginError(LOGIN_CHANGED)
             data = viewer["repositories"]
             nodes, more, cursor_next = list(data["nodes"]), data["pageInfo"]["hasNextPage"], data["pageInfo"]["endCursor"]
         except LoginError:
@@ -487,10 +494,14 @@ def write_log(state_dir, moment, repos, checks, new, offered_count, errors):
             stamp(moment), repos, checks, new, offered_count, errors))
 
 
+def empty_summary():
+    return {"covered": 0, "excluded": 0, "checks": 0, "missing": [], "new": 0, "read_repos": 0,
+            "read_checks": 0, "unmatched": []}
+
+
 def scan(args, gh, moment):
     """One round. Returns (items, summary, errors); writes the ledger unless a dry run."""
-    summary = {"covered": 0, "excluded": 0, "checks": 0, "missing": [], "new": 0, "read_repos": 0,
-               "read_checks": 0, "unmatched": []}
+    summary = empty_summary()
     errors, inv = [], empty_inventory()
     try:
         state = load_state(args.state_dir)
@@ -504,7 +515,7 @@ def scan(args, gh, moment):
         inv = inventory(gh, exclusions, login)
         errors += inv["errors"]
     except LoginError as error:
-        return [], summary, [str(error)]  # before any entry was touched, and nothing is saved
+        return [], empty_summary(), [str(error)]  # before any entry was touched, and nothing is saved
     except (WatchError,) + SHAPE_ERRORS as error:
         errors.append(str(error))
     for entry in state["entries"].values():
@@ -522,6 +533,10 @@ def scan(args, gh, moment):
         summary["read_checks"] += len(repo["required"])
         summary["new"] += len(ids)
         summary["missing"] += ["%s: %s" % (repo["repo"], check) for check in absent]
+    try:
+        confirm_login(gh, login)  # after every read, before anything is offered or saved
+    except LoginError as error:
+        return [], empty_summary(), [str(error)]
     items = offered(state, moment, inv["covered"], unread, inv["complete"], exclusions, login)
     summary.update(covered=len(inv["covered"]), excluded=len(inv["excluded"]),
                    checks=sum(len(r["required"]) for r in inv["covered"]))

@@ -410,7 +410,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("below the floor", err)
         self.assertIn("only the login was read", err)
-        self.assertEqual(gh.calls, ["login", "rate_limit"])
+        self.assertEqual(gh.calls, ["login", "rate_limit", "login"])
         self.assertIn("errors=1", self.log_lines()[0])
 
     def test_the_state_folder_is_created_and_the_ledger_is_written(self):
@@ -644,7 +644,7 @@ class WatchTests(unittest.TestCase):
     def test_the_inventory_query_asks_for_the_main_fields_the_code_reads(self):
         gh = traced_gh()
         self.scan(gh, at(24))
-        self.assertEqual(gh.queries, [watch.LOGIN_QUERY, watch.INVENTORY_QUERY])
+        self.assertEqual(gh.queries, [watch.LOGIN_QUERY, watch.INVENTORY_QUERY, watch.LOGIN_QUERY])
         for term in ("ownerAffiliations: OWNER", "isArchived: false", "nameWithOwner", "isPrivate", "defaultBranchRef",
                      "oid", "target", "pageInfo", "hasNextPage", "endCursor", "branchProtectionRule",
                      "requiredStatusCheckContexts", "login", "databaseId"):
@@ -1057,23 +1057,24 @@ class WatchTests(unittest.TestCase):
                 self.assertEqual((code, out), (1, ""))
                 self.assertEqual(self.ledger(), before)
 
+    LOGIN_UNREADABLE = "login unreadable, so no saved item is offered"
+    UNREADABLE_LOGINS = {  # None fails the query; a pair gives a malformed viewer
+        "failed read": None,
+        "no name": (None, FIRST[1]),
+        "empty name": ("", FIRST[1]),
+        "no account id": (FIRST[0], None),
+        "account id of another type": (FIRST[0], True),
+    }
+
     def test_a_login_that_cannot_be_read_offers_nothing_and_exits_non_zero(self):
         self.assertEqual(len(item_ids(self.scan(self.red_gh(), at(24))[1])), 1)
         before = self.ledger()
-        broken = {"failed read": self.red_gh(failing=["login"]), "no name": self.red_gh(login=(None, FIRST[1])),
-                  "empty name": self.red_gh(login=("", FIRST[1])), "no account id": self.red_gh(login=(FIRST[0], None)),
-                  "account id of another type": self.red_gh(login=(FIRST[0], True))}
-        for label, gh in broken.items():
+        for label, bad in self.UNREADABLE_LOGINS.items():
             with self.subTest(label):
-                code, out, err = self.scan(gh, at(25))
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn("error: login unreadable, so no saved item is offered", err)
-                self.assertEqual(gh.calls, ["login"])
-                self.assertEqual(self.ledger(), before)
-                self.assertIn("offered=0 errors=1", self.log_lines()[-1])
-        dry = run(["scan", "--dry-run", "--state-dir", self.state], self.red_gh(failing=["login"]), at(25))
-        self.assertEqual(dry[:2], (1, ""))
-        self.assertIn("items that would be offered: 0, new: 0", dry[2])
+                gh = self.red_gh(failing=["login"]) if bad is None else self.red_gh(login=bad)
+                self.assert_stopped_scan(gh, before, self.LOGIN_UNREADABLE, calls=["login"])
+        self.assert_stopped_scan(self.red_gh(failing=["login"]), before, self.LOGIN_UNREADABLE,
+                                 "--dry-run", calls=["login"])
 
     def test_a_quota_stop_after_the_login_read_offers_only_that_logins_own_entries(self):
         theirs = item_ids(self.scan(self.red_gh(repo="p/hidden", login=OTHER, private=True), at(23))[1])
@@ -1087,8 +1088,9 @@ class WatchTests(unittest.TestCase):
         self.assertEqual((code, item_ids(out)), (1, mine))
         self.assertNotIn("p/hidden", out)
         self.assertIn("below the floor", err)
-        self.assertEqual(gh.calls, ["login", "rate_limit"])
+        self.assertEqual(gh.calls, ["login", "rate_limit", "login"])
         self.assertEqual(self.ledger(), before)
+        self.assertIn("repos=0 checks=0 new=0 offered=1 errors=1", self.log_lines()[-1])
 
     def test_an_inventory_page_that_names_no_login_is_not_read_and_leaves_the_inventory_incomplete(self):
         gh = self.two_page_gh()
@@ -1127,12 +1129,8 @@ class WatchTests(unittest.TestCase):
             return original(query, cursor=cursor)
         gh.graphql = switching
         gh.calls.clear()
-        code, out, err = self.scan(gh, at(25))
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("error: the gh login changed during the scan", err)
-        self.assertFalse([call for call in gh.calls if "p/hidden" in call])
-        self.assertEqual(self.ledger(), before)
-        self.assertIn("offered=0 errors=1", self.log_lines()[-1])
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED,
+                                 calls=["login", "rate_limit", "graphql", rules_path("o/a"), "graphql"])
 
     MALFORMED = {  # repository data that an inventory page cannot be read from
         "no repository data": None,
@@ -1162,13 +1160,8 @@ class WatchTests(unittest.TestCase):
         for label, repositories in self.MALFORMED.items():
             with self.subTest(label):
                 gh = self.gh_with_a_malformed_second_page(repositories, login=OTHER)
-                code, out, err = self.scan(gh, at(25))
-                self.assertEqual((code, out), (1, ""))
-                self.assertIn("error: the gh login changed during the scan", err)
-                self.assertNotIn("error: inventory: ", err)
-                self.assertFalse([call for call in gh.calls if "check-runs" in call])
-                self.assertEqual(self.ledger(), before)
-                self.assertIn("offered=0 errors=1", self.log_lines()[-1])
+                self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED,
+                                         calls=["login", "rate_limit", "graphql", rules_path("o/a"), "graphql"])
 
     def test_a_malformed_inventory_page_that_names_the_expected_login_leaves_the_inventory_incomplete(self):
         mine = sorted(item_ids(self.scan(self.two_page_gh(), at(24))[1]))
@@ -1182,6 +1175,141 @@ class WatchTests(unittest.TestCase):
                 self.assertNotIn("the gh login changed", err)
                 self.assertEqual(self.ledger(), before)
                 self.assertIn("offered=2 errors=1", self.log_lines()[-1])
+
+    TWO_REPO_READS = (
+        runs_path("o/a", "abc"),
+        runs_path("o/b", "def"),
+        statuses_path("o/b", "def"),
+        "repos/o/b/actions/runs/1",
+    )
+
+    def two_repo_gh(self, **kwargs):
+        """Two repositories: `o/a` turned private and green; `o/b` has a new red `ci` and an unobserved `pr-only`."""
+        return FakeGh(
+            pages=[[node("o/a", "abc", protection=["ci"], private=True),
+                    node("o/b", "def", protection=["ci", "pr-only"])]],
+            rules={rules_path("o/a"): [[]], rules_path("o/b"): [[]]},
+            runs={
+                runs_path("o/a", "abc"): [[check_run(1, "ci", "failure", "2026-12-01T00:00:00Z"),
+                                           check_run(2, "ci", "success", "2026-12-25T00:00:00Z")]],
+                runs_path("o/b", "def"): [[check_run(3, "ci", "failure", "2026-12-25T00:00:00Z")]],
+            },
+            statuses={statuses_path("o/b", "def"): [[]]},
+            **kwargs,
+        )
+
+    def on_second_login(self, gh, login=None):
+        """Before the second login query on `gh`, fail it (`login is None`) or switch `gh.login` to `login`."""
+        original = gh.graphql
+        reads = 0
+
+        def graphql(query, cursor=None):
+            nonlocal reads
+            if query == watch.LOGIN_QUERY:
+                reads += 1
+                if reads == 2:
+                    if login is None:
+                        gh.failing.add("login")
+                    else:
+                        gh.login = login
+            return original(query, cursor=cursor)
+        gh.graphql = graphql
+        return gh
+
+    def assert_stopped_scan(self, gh, before, error, *extra, calls=None, after=()):
+        """Run a scan that must stop on a login error: offer nothing, save nothing, and report all zeros."""
+        self.assertFalse(calls is not None and after, "give `calls` or `after`, not both")
+        logs_before = self.log_lines()
+        code, out, err = self.scan(gh, at(25), *extra)
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(self.ledger(), before)
+        lines = err.splitlines()
+        if "--dry-run" in extra:
+            self.assertEqual(self.log_lines(), logs_before)
+            self.assertEqual(lines[:4], [
+                "dry run: nothing written",
+                "covered repositories: 0 (excluded by file: 0), required checks: 0",
+                "required checks with no result on the default branch: 0",
+                "items that would be offered: 0, new: 0",
+            ])
+            error_lines = lines[4:]
+        else:
+            self.assertEqual(len(self.log_lines()), len(logs_before) + 1)
+            self.assertTrue(self.log_lines()[-1].endswith(" repos=0 checks=0 new=0 offered=0 errors=1"))
+            error_lines = lines
+        self.assertEqual(len(error_lines), 1, err)
+        self.assertTrue(error_lines[0].startswith("error: " + error), err)
+        if calls is not None:
+            self.assertEqual(gh.calls, calls)
+        else:
+            self.assertEqual((gh.calls[:1], gh.calls[-1:], gh.calls.count("login")), (["login"], ["login"], 2))
+            for path in after:
+                self.assertIn(path, gh.calls[1:-1])
+
+    def test_a_login_switch_before_a_quota_stop_offers_nothing(self):
+        self.assertEqual(len(item_ids(self.scan(self.red_gh(), at(24))[1])), 1)
+        before = self.ledger()
+        for new_login in (OTHER, (FIRST[0], 303), ("renamed-watcher", FIRST[1])):
+            with self.subTest(new_login):
+                gh = self.on_second_login(self.red_gh(remaining=10), new_login)
+                self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, calls=["login", "rate_limit", "login"])
+        gh = self.on_second_login(self.red_gh(remaining=10), OTHER)
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, "--dry-run", calls=["login", "rate_limit", "login"])
+
+    def test_a_login_switch_after_the_last_inventory_page_offers_and_saves_nothing(self):
+        self.assertEqual(len(item_ids(self.scan(self.red_gh(repo="o/a"), at(24))[1])), 1)
+        before = self.ledger()
+        excl = os.path.join(self.state, "excl")
+        with open(excl, "w") as handle:
+            handle.write("unmatched-repo\n")
+        for new_login in (OTHER, (FIRST[0], 303), ("renamed-watcher", FIRST[1])):
+            with self.subTest(new_login):
+                gh = self.on_second_login(self.two_repo_gh(), new_login)
+                self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, "--exclude-file", excl,
+                                         after=self.TWO_REPO_READS)
+        # Under --dry-run, the summary is all zeros and lists no missing check or unmatched exclusion.
+        gh = self.on_second_login(self.two_repo_gh(), OTHER)
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, "--dry-run", "--exclude-file", excl,
+                                 after=self.TWO_REPO_READS)
+        # Even if a check-runs read failed before the switch is seen, nothing is saved or named on stderr.
+        gh = self.on_second_login(self.two_repo_gh(failing=[runs_path("o/a", "abc")]), OTHER)
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, after=self.TWO_REPO_READS)
+
+    def test_a_login_switch_after_a_failed_inventory_offers_and_saves_nothing(self):
+        self.assertEqual(len(item_ids(self.scan(self.two_page_gh(), at(24))[1])), 2)
+        before = self.ledger()
+        # Page 1 would save a new entry, page 2 fails, and the login switches before the confirmation read.
+        # The fake knows no read for `o/b`, so a page 2 that did not fail would break the test.
+        gh = self.red_gh(repo="o/c")
+        gh.pages.append([node("o/b", "bbb", protection=["ci"])])
+        original = gh.graphql
+
+        def fail_page_two(query, cursor=None):
+            if cursor:
+                raise watch.WatchError("graphql failed: boom")
+            return original(query, cursor=cursor)
+        gh.graphql = fail_page_two
+        self.on_second_login(gh, OTHER)
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED,
+                                 after=(runs_path("o/c", "abc"), "repos/o/c/actions/runs/1"))
+        # Same when the first inventory page itself fails.
+        gh = self.on_second_login(self.two_page_gh(failing=["graphql"]), OTHER)
+        self.assert_stopped_scan(gh, before, watch.LOGIN_CHANGED, calls=["login", "rate_limit", "graphql", "login"])
+
+    def test_an_unreadable_second_login_read_offers_and_saves_nothing(self):
+        self.assertEqual(len(item_ids(self.scan(self.red_gh(repo="o/a"), at(24))[1])), 1)
+        before = self.ledger()
+        for label, bad in self.UNREADABLE_LOGINS.items():
+            with self.subTest(label):
+                gh = self.on_second_login(self.two_repo_gh(), bad)
+                self.assert_stopped_scan(gh, before, self.LOGIN_UNREADABLE, after=self.TWO_REPO_READS)
+        # Covers a quota stop, a failed inventory, and a dry run as well.
+        gh = self.on_second_login(self.two_repo_gh(remaining=10))
+        self.assert_stopped_scan(gh, before, self.LOGIN_UNREADABLE, calls=["login", "rate_limit", "login"])
+        gh = self.on_second_login(self.two_repo_gh(failing=["graphql"]))
+        self.assert_stopped_scan(gh, before, self.LOGIN_UNREADABLE, calls=["login", "rate_limit", "graphql", "login"])
+        gh = self.on_second_login(self.two_repo_gh())
+        self.assert_stopped_scan(gh, before, self.LOGIN_UNREADABLE, "--dry-run", after=self.TWO_REPO_READS)
 
 
 if __name__ == "__main__":

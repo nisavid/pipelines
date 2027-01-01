@@ -46,7 +46,7 @@ jobs:
           # One * stands for any text. No other job in the run may match a line.
           COVERED_JOBS: |
             1 build
-            3 test (*
+            3 test (*)
         run: |
           set -euo pipefail
           unset GH_TOKEN # Use this job's GITHUB_TOKEN.

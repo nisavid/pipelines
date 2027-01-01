@@ -71,7 +71,7 @@ API and passes only if every job it covers is completed with the conclusion
    One `*` in the name, at any place, stands for any text. The listing shows
    names, not job IDs, so use the job's `name` if it has one. Without a
    `name`, the jobs of the example's matrix are listed as
-   `test (ubuntu-latest)` and so on, which `3 test (*` matches. For
+   `test (ubuntu-latest)` and so on, which `3 test (*)` matches. For
    `name: ${{ matrix.os }} tests`, write `3 * tests`. Copy the names from a
    real run.
 
@@ -120,21 +120,25 @@ the jobs of the caller's whole run. Four things follow:
 - **Names carry the caller's prefix.** In observed runs, a called job is
   listed as `<calling job> / <called job>`, for example `ci / build`. Write
   the names that way in `COVERED_JOBS`. If the workflow also runs on its own,
-  or several jobs call it, take the prefix as an input. It is empty when the
-  workflow runs on its own.
+  or several jobs call it, take the prefix as a required input. On its own
+  triggers, such as `pull_request`, the workflow has no such input, and the
+  prefix is empty.
 - **The calling job must grant `actions: read`.** A called workflow can lower
   the permissions its caller passes but not raise them.
 - **A calling job has no entry of its own.** In observed runs, a job with
   `uses` that ran was listed only through the jobs it called. If a matrix gate
   in the entry workflow needs it, name the called workflow's gate on its line,
-  for example `1 docs / Docs gate`.
+  for example `1 docs / Docs gate`. If the called workflow has no gate, add
+  one. If every job it runs is required, you can instead count them all on the
+  one line, for example `2 lint / *`.
 - **A calling job can have a matrix of its own.** Then the entry workflow's
   gate must be a matrix gate too. Its line counts the called gates, for
-  example `2 ci (*) / CI gate` for two calls. In observed runs, the prefix
-  then holds the matrix values, as in `ci (a) / build`, or the evaluated
-  `name` if the calling job has one. If the called workflow's own gate is a
-  matrix gate, pass that prefix to it, for example
-  `job-prefix: "ci (${{ matrix.target }}) / "`.
+  example `2 ci (*) / CI gate` for two calls. In observed runs, the matrix
+  values follow the calling job's ID or its fixed `name`, as in
+  `ci (a) / build` or `Test (a) / build`. A `name` that uses `matrix` is
+  listed as it evaluates, with no values added. Copy the prefix from a real
+  run. If the called workflow's own gate is a matrix gate, pass that prefix to
+  it, for example `job-prefix: "ci (${{ matrix.target }}) / "`.
 
 [Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context),
 [Matrix with a reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-a-matrix-strategy-with-a-reusable-workflow),
@@ -147,12 +151,12 @@ on:
     inputs:
       job-prefix:
         type: string
-        default: ""
+        required: true
 
 # In its gate's env
 COVERED_JOBS: |
   1 ${{ inputs.job-prefix }}build
-  3 ${{ inputs.job-prefix }}test (*
+  3 ${{ inputs.job-prefix }}test (*)
 
 # In the entry workflow
 jobs:

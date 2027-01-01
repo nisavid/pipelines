@@ -150,7 +150,7 @@ class MatrixGateTest(GateCase):
 
     def test_reads_every_page(self):
         many = [job("test (%d)" % number) for number in range(1, 151)]
-        covered = "1 build\n150 test (*\n"
+        covered = "1 build\n150 test (*)\n"
         pages = listing(BUILD, *many, GATE)
         self.assertEqual(len(pages), 2)
         self.assert_passes(pages, covered=covered)
@@ -187,10 +187,10 @@ class MatrixGateTest(GateCase):
 
     def test_fails_when_a_covered_job_is_missing(self):
         self.assert_fails("Expected 1 of build, found 0.", listing(*TESTS, GATE))
-        self.assert_fails("Expected 3 of test (*, found 2.", listing(BUILD, *TESTS[:2], GATE))
+        self.assert_fails("Expected 3 of test (*), found 2.", listing(BUILD, *TESTS[:2], GATE))
 
     def test_fails_when_the_matrix_has_grown_past_its_line(self):
-        self.assert_fails("Expected 3 of test (*, found 4.", listing(BUILD, *TESTS, job("test (new)"), GATE))
+        self.assert_fails("Expected 3 of test (*), found 4.", listing(BUILD, *TESTS, job("test (new)"), GATE))
 
     def test_fails_when_a_covered_job_is_unfinished(self):
         for status in ("queued", "in_progress", "waiting"):
@@ -222,7 +222,7 @@ class MatrixGateTest(GateCase):
         called = [dict(entry, name="ci / " + entry["name"]) for entry in (BUILD, *TESTS, GATE)]
         other = [dict(entry, name="docs / " + entry["name"], conclusion="failure") for entry in (BUILD, *TESTS)]
         run = listing(*called, *other, job("All gates", None, "queued"))
-        self.assert_passes(run, covered="1 ci / build\n3 ci / test (*\n")
+        self.assert_passes(run, covered="1 ci / build\n3 ci / test (*)\n")
         # Without the prefix, the gate does not find its jobs in the caller's run.
         self.assert_fails("Expected 1 of build, found 0.", run)
 
@@ -244,6 +244,10 @@ class MatrixGateTest(GateCase):
         self.assert_fails("Cannot read this COVERED_JOBS line: 1 a*b*", listing(job("ab")), needs="success",
                           covered="1 a*b*\n")
 
+    def test_the_example_lines_do_not_match_a_longer_name(self):
+        others = [job("test (ubuntu-latest) summary", "failure"), job("test (a) / build", "failure")]
+        self.assert_passes(listing(BUILD, *TESTS, GATE, *others))
+
     def test_fails_when_a_pattern_also_matches_the_gate(self):
         run = listing(job("Docs html"), job("Docs pdf"), job("Docs gate", None, "in_progress"))
         self.assert_fails("Expected 2 of Docs *, found 3.", run, needs="success", covered="2 Docs *\n")
@@ -253,7 +257,7 @@ class MatrixGateTest(GateCase):
         # Without this rule, each of these passes over a failed or missing job.
         units = [job("test-unit (a)"), job("test-unit (b)")]
         for name, jobs, covered in (
-                ("test (macos-latest)", [job("build (linux)", "failure"), *TESTS], "3 test (*\n3 test (*\n"),
+                ("test (macos-latest)", [job("build (linux)", "failure"), *TESTS], "3 test (*)\n3 test (*)\n"),
                 ("test-unit (a)", units, "2 test*\n2 test-unit (*\n"),
                 ("build", [BUILD], "1 build\n1 build\n")):
             with self.subTest(covered):
@@ -262,10 +266,10 @@ class MatrixGateTest(GateCase):
     def test_fails_when_covered_jobs_cannot_be_trusted(self):
         good = listing(BUILD, *TESTS, GATE)
         one_each = "COVERED_JOBS needs one line for each job in needs."
-        for covered, reason in {"": one_each, "3 test (*\n": one_each, "1 build\n3 test (*\n1 CI gate\n": one_each,
-                                "build\n3 test (*\n": "Cannot read this COVERED_JOBS line: build",
-                                "0 build\n3 test (*\n": "Cannot read this COVERED_JOBS line: 0 build",
-                                "1 \n3 test (*\n": "Cannot read this COVERED_JOBS line: 1 "}.items():
+        for covered, reason in {"": one_each, "3 test (*)\n": one_each, "1 build\n3 test (*)\n1 CI gate\n": one_each,
+                                "build\n3 test (*)\n": "Cannot read this COVERED_JOBS line: build",
+                                "0 build\n3 test (*)\n": "Cannot read this COVERED_JOBS line: 0 build",
+                                "1 \n3 test (*)\n": "Cannot read this COVERED_JOBS line: 1 "}.items():
             with self.subTest(covered):
                 self.assert_fails(reason, good, covered=covered)
 

@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Replace with the project's build
+        run: exit 1
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - name: Replace with the project's tests
+        run: exit 1
+
+  # See "Gate a workflow with a matrix job" in required-gate.md.
+  required:
+    name: CI gate
+    needs: [build, test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    steps:
+      - name: Check required job results
+        if: ${{ always() }}
+        shell: bash
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}
+          # One line per job in needs: how many jobs it runs, then their name.
+          # A * at the end stands for the rest of the name.
+          COVERED_JOBS: |
+            1 build
+            3 test (*
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN # Use this job's GITHUB_TOKEN.
+
+          printf 'Needed job results: %s\n' "$NEEDS_RESULTS"
+          [[ "$NEEDS_RESULTS" =~ ^success(,success)*$ ]] || exit 1
+
+          # Prints a line and succeeds only if every covered job succeeded.
+          # shellcheck disable=SC2016 # These are jq's variables.
+          check='
+            def entry:
+              capture("^(?<count>[1-9][0-9]*) (?<name>.*[^ ])$") //
+                error("Cannot read this COVERED_JOBS line: \(.)");
+            def named($name):
+              if $name | endswith("*")
+              then .name | startswith($name[:-1])
+              else .name == $name end;
+
+            ($covered | split("\n") | map(select(. != "") | entry)) as $entries |
+            .[0].total_count as $total | map(.jobs[]) as $jobs |
+            [
+              (if all(.[]; .total_count == $total) and
+                  ($jobs | map(.id) | unique | length) == $total
+                then empty
+                else "The job listing is incomplete or changed while it was read." end),
+              (if ($entries | length) == ($needs | split(",") | length)
+                then empty
+                else "COVERED_JOBS needs one line for each job in needs." end),
+              ($entries[] as $entry |
+                ($jobs | map(select(named($entry.name)))) as $found |
+                (if ($found | length) == ($entry.count | tonumber)
+                  then empty
+                  else "Expected \($entry.count) of \($entry.name), found \($found | length)." end),
+                ($found[] |
+                  select(.status != "completed" or .conclusion != "success") |
+                  "\(.name): \(.status), \(.conclusion)."))
+            ] |
+            if . == [] then "Every covered job succeeded." else error(join("\n")) end
+          '
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          # Read again in case the listing is briefly behind the run.
+          for try in 1 2 3 4 5 6; do
+            if ((try > 1)); then sleep 5; fi
+            printf 'Reading the jobs of this run attempt, try %s of 6.\n' "$try"
+            if gh api --paginate --slurp "$jobs?per_page=100" |
+              jq -er --arg covered "$COVERED_JOBS" --arg needs "$NEEDS_RESULTS" "$check"; then
+              exit 0
+            fi
+          done
+          exit 1

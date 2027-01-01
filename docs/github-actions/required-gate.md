@@ -5,6 +5,12 @@ The gate succeeds only when it receives at least one result and every result
 is `success`. The example uses `build` and `test` as placeholders. Copy
 `jobs.required` into your workflow and list your required jobs in `needs`.
 
+If a job in `needs` has a `strategy.matrix`, use the
+[gate for a matrix workflow](required-matrix-gate.yml) instead. For a matrix
+job, `needs.*.result` may not show that one of its jobs failed, so this gate
+could pass over the failure. See
+[Gate a workflow with a matrix job](#gate-a-workflow-with-a-matrix-job).
+
 ## Wire the gate
 
 1. List every job whose success is required in `needs`, even when another
@@ -37,6 +43,115 @@ is `success`. The example uses `build` and `test` as placeholders. Copy
    repository's workflows. Use the workflow's purpose as a prefix, such as
    `CI gate` or `Docs gate`.
    [About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#about-branch-protection-rules)
+
+## Gate a workflow with a matrix job
+
+For a matrix job, `needs.*.result` may not show that one of its jobs failed.
+In four public runs, one or more jobs of a matrix failed, a gate that fails on
+`failure`, `cancelled`, and `skipped` succeeded, and the run concluded
+`failure`. [One of them](https://github.com/btclib-org/btclib-benchmarks/actions/runs/32039982923/attempts/1)
+is replayed in the tests, and
+[#103](https://github.com/nisavid/pipelines/issues/103) lists all four. The
+value that those gates received was not recorded. No such run is known for a
+workflow without a matrix job, so the [plain gate](required-gate.yml) stays
+the one to use there.
+
+The [matrix gate](required-matrix-gate.yml) checks `needs.*.result` first, as
+the plain gate does. It then lists the jobs of its own run attempt through the
+API and passes only if every job it covers is completed with the conclusion
+`success`. The steps in [Wire the gate](#wire-the-gate) apply to it too.
+[List jobs for a workflow run attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+
+1. Copy `jobs.required` from the matrix gate and list your required jobs in
+   `needs`.
+2. In `COVERED_JOBS`, write one line for each job in `needs`: how many jobs it
+   runs, a space, and their name in the run's job list. Write 1 for a job
+   without a matrix. End the name with `*` to match every name that starts
+   with the rest. The listing shows names, not job IDs, so use the job's
+   `name` if it has one. Without a `name`, the jobs of the example's matrix
+   are listed as `test (ubuntu-latest)` and so on, which `3 test (*` matches.
+   Copy the names from a real run.
+   [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idname)
+3. When you add or remove a matrix value or rename a job, change its line. The
+   gate fails until the count and the name match. If an earlier job computes
+   the matrix, have that job output the count too, add it to `needs`, and use
+   `${{ needs.<job_id>.outputs.<output_id> }}` as the count.
+4. Keep the gate's `permissions` at `actions: read`, which reading the jobs
+   takes. Every permission that is not listed is set to `none`. The step needs
+   `bash`, `gh`, and `jq` on the runner.
+   [Permissions for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-actions),
+   [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions)
+
+The gate fails if the API cannot be read, if the jobs it received do not add
+up to the listing's `total_count`, or if a covered job is missing, unfinished,
+or anything but successful. It reads up to six times, five seconds apart, in
+case the listing is briefly behind the run. The log names each job that kept
+it from passing.
+[Pagination](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api)
+
+The gate ignores every job that `COVERED_JOBS` does not name. Several gates
+can therefore share one run, each with its own list. Do not list the gate
+itself, which is still running when it reads, or a comment job such as
+`gate-passed`, which starts only after the gate.
+
+After "Re-run failed jobs", the new attempt's listing also held the jobs that
+were not run again. This was observed in the three runs above that were re-
+run, and GitHub's documentation does not promise it. If such a job were
+missing, the gate would fail, and re-running all jobs should give a full list.
+[Re-running workflows and jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+### Use the matrix gate in a called workflow
+
+Under `workflow_call`, the `github` context is the caller's, so the gate lists
+the jobs of the caller's whole run. Three things follow:
+
+- **Names carry the caller's prefix.** In observed runs, a called job is
+  listed as `<calling job> / <called job>`, for example `ci / build`. Write
+  the names that way in `COVERED_JOBS`. If the workflow also runs on its own,
+  or several jobs call it, take the prefix as an input. It is empty when the
+  workflow runs on its own.
+- **The calling job must grant `actions: read`.** A called workflow can lower
+  the permissions its caller passes but not raise them.
+- **A calling job can have a matrix of its own.** Then the entry workflow's
+  gate must be a matrix gate too. Its line for that job counts every job of
+  every call, for example `10 ci (*` for two calls of a workflow that runs
+  five jobs, and every one of them has to succeed.
+
+[Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context)
+
+```yaml
+# In the called workflow
+on:
+  workflow_call:
+    inputs:
+      job-prefix:
+        type: string
+        default: ""
+
+# In its gate's env
+COVERED_JOBS: |
+  1 ${{ inputs.job-prefix }}build
+  3 ${{ inputs.job-prefix }}test (*
+
+# In the entry workflow
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      job-prefix: "ci / "
+    permissions:
+      actions: read
+      contents: read # Grant what ci.yml's jobs request.
+```
+
+### Test the gates
+
+```sh
+python3 -I -B -m unittest discover -s docs/github-actions/tests
+```
+
+The tests run each gate's own shell step with `bash`, `sh`, and `jq` and make
+no GitHub call: a stand-in for `gh` answers the one request the gate may send.
 
 ## Run it for every change that can merge
 
@@ -255,7 +370,9 @@ secrets it uses with `secrets: inherit` or by name. Require only the entry
 workflow's `All gates` check from GitHub Actions for the gates it covers.
 A called workflow sees its caller's name in `github.workflow`; re-key any
 concurrency group in a called workflow that uses it, or the called workflows
-can cancel each other or the entry workflow's run.
+can cancel each other or the entry workflow's run. If a called workflow has a
+matrix job, see
+[Use the matrix gate in a called workflow](#use-the-matrix-gate-in-a-called-workflow).
 [Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow)
 
 ```yaml

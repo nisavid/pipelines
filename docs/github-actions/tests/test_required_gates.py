@@ -16,13 +16,15 @@ JOBS = "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (REPO, RUN_ID,
 TRIES = 6
 
 # Answers call N with the file N (or the last one) and the exit status beside it.
+# With no answer set up, it fails at once.
 # It refuses any request but the one for this attempt's jobs.
 FAKE_GH = """#!/bin/sh
 printf 'call\\n' >>"$FAKE_DIR/calls"
 [ "$*" = "api --paginate --slurp $FAKE_JOBS" ] || { echo "unexpected: gh $*" >&2; exit 64; }
 [ "$GITHUB_TOKEN" = job-token ] && [ -z "${GH_TOKEN+set}" ] || { echo "wrong token" >&2; exit 65; }
-n=$(wc -l <"$FAKE_DIR/calls")
-while [ ! -e "$FAKE_DIR/$n.json" ]; do n=$((n - 1)); done
+n=$(grep -c call "$FAKE_DIR/calls")
+[ "$n" -le "$FAKE_ANSWERS" ] || n=$FAKE_ANSWERS
+[ "$n" -gt 0 ] || { echo "no answer set up" >&2; exit 66; }
 cat "$FAKE_DIR/$n.json"
 exit "$(cat "$FAKE_DIR/$n.status")"
 """
@@ -80,6 +82,7 @@ class GateCase(unittest.TestCase):
                     with open(os.path.join(folder, "%d.%s" % (number, suffix)), "w", encoding="utf-8") as handle:
                         handle.write(body)
             env = {"PATH": folder + os.pathsep + os.environ["PATH"], "FAKE_DIR": folder, "FAKE_JOBS": JOBS,
+                   "FAKE_ANSWERS": str(len(answers)),
                    "GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ID": RUN_ID, "GITHUB_RUN_ATTEMPT": ATTEMPT,
                    "GITHUB_TOKEN": "job-token", "GH_TOKEN": "another-token", "NEEDS_RESULTS": needs}
             if "COVERED_JOBS: |" in text:
@@ -167,9 +170,20 @@ class MatrixGateTest(GateCase):
         pages = listing(BUILD, *TESTS, GATE, job("lint"), job("docs"), job("site"), size=4)
         repeated = [pages[0], dict(pages[1], jobs=[pages[1]["jobs"][0]] * 4)]
         self.assert_fails(incomplete, repeated)
+        # Every ID is there, and job 3 comes twice in place of the missing macOS job.
+        overlapping = listing(BUILD, *TESTS[:2], GATE)[0]["jobs"]
+        self.assert_fails(incomplete, [{"total_count": 4, "jobs": overlapping[:3]},
+                                       {"total_count": 4, "jobs": overlapping[2:]}])
         changed = copy.deepcopy(pages)
         changed[1]["total_count"] += 1
         self.assert_fails(incomplete, changed)
+
+    def test_fails_when_a_job_has_no_id(self):
+        for job_id in ({}, {"id": None}):
+            with self.subTest(job_id):
+                self.assert_fails("The job listing is incomplete or changed while it was read.",
+                                  [{"total_count": 1, "jobs": [dict(BUILD, **job_id)]}],
+                                  needs="success", covered="1 build\n")
 
     def test_fails_when_a_covered_job_is_missing(self):
         self.assert_fails("Expected 1 of build, found 0.", listing(*TESTS, GATE))
@@ -217,6 +231,34 @@ class MatrixGateTest(GateCase):
         self.assert_passes(run, needs="success", covered="1 test [a.c]\n")
         self.assert_fails("Expected 1 of test, found 0.", run, needs="success", covered="1 test\n")
 
+    def test_a_star_can_stand_anywhere_in_the_name(self):
+        run = listing(job("ubuntu-latest tests"), job("macos-latest tests"), GATE, job("ci (a) / CI gate"),
+                      job("ci (b) / CI gate"), job("ci (a) / base check", "skipped"))
+        both = {"needs": "success,success", "covered": "2 * tests\n2 ci (*) / CI gate\n"}
+        self.assert_passes(run, **both)
+        run[0]["jobs"][1]["conclusion"] = "failure"
+        self.assert_fails("macos-latest tests: completed, failure.", run, **both)
+        # The parts around the star may not share characters.
+        self.assert_fails("Expected 1 of aba*aba, found 0.", listing(job("aba")), needs="success",
+                          covered="1 aba*aba\n")
+        self.assert_fails("Cannot read this COVERED_JOBS line: 1 a*b*", listing(job("ab")), needs="success",
+                          covered="1 a*b*\n")
+
+    def test_fails_when_a_pattern_also_matches_the_gate(self):
+        run = listing(job("Docs html"), job("Docs pdf"), job("Docs gate", None, "in_progress"))
+        self.assert_fails("Expected 2 of Docs *, found 3.", run, needs="success", covered="2 Docs *\n")
+
+    def test_no_job_satisfies_two_lines(self):
+        twice = " matches more than one COVERED_JOBS line."
+        # Without this rule, each of these passes over a failed or missing job.
+        units = [job("test-unit (a)"), job("test-unit (b)")]
+        for name, jobs, covered in (
+                ("test (macos-latest)", [job("build (linux)", "failure"), *TESTS], "3 test (*\n3 test (*\n"),
+                ("test-unit (a)", units, "2 test*\n2 test-unit (*\n"),
+                ("build", [BUILD], "1 build\n1 build\n")):
+            with self.subTest(covered):
+                self.assert_fails(name + twice, listing(*jobs, GATE), covered=covered)
+
     def test_fails_when_covered_jobs_cannot_be_trusted(self):
         good = listing(BUILD, *TESTS, GATE)
         one_each = "COVERED_JOBS needs one line for each job in needs."
@@ -226,6 +268,9 @@ class MatrixGateTest(GateCase):
                                 "1 \n3 test (*\n": "Cannot read this COVERED_JOBS line: 1 "}.items():
             with self.subTest(covered):
                 self.assert_fails(reason, good, covered=covered)
+
+    def test_the_stand_in_does_not_hang_without_an_answer(self):
+        self.assert_fails("no answer set up")
 
     def test_has_actions_read_and_nothing_more(self):
         permissions = re.findall(r"^    permissions:(.*)\n((?:      .*\n)*)", gate_job(self.workflow), re.M)

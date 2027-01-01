@@ -66,11 +66,20 @@ API and passes only if every job it covers is completed with the conclusion
    `needs`.
 2. In `COVERED_JOBS`, write one line for each job in `needs`: how many jobs it
    runs, a space, and their name in the run's job list. Write 1 for a job
-   without a matrix. End the name with `*` to match every name that starts
-   with the rest. The listing shows names, not job IDs, so use the job's
-   `name` if it has one. Without a `name`, the jobs of the example's matrix
-   are listed as `test (ubuntu-latest)` and so on, which `3 test (*` matches.
-   Copy the names from a real run.
+   without a matrix. For a job with `uses`, see
+   [Use the matrix gate in a called workflow](#use-the-matrix-gate-in-a-called-workflow).
+   One `*` in the name, at any place, stands for any text. The listing shows
+   names, not job IDs, so use the job's `name` if it has one. Without a
+   `name`, the jobs of the example's matrix are listed as
+   `test (ubuntu-latest)` and so on, which `3 test (*` matches. For
+   `name: ${{ matrix.os }} tests`, write `3 * tests`. Copy the names from a
+   real run.
+
+   A line must match the jobs of its own `needs` entry and no other job in the
+   run, including the gate itself. `2 Docs *` also matches `Docs gate`, for
+   example. Rename a job if no such line can be written. The gate fails if a
+   job matches two lines, but it cannot tell that a job matched by one line is
+   the wrong one.
    [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idname)
 3. When you add or remove a matrix value or rename a job, change its line. The
    gate fails until the count and the name match. If an earlier job computes
@@ -85,8 +94,11 @@ API and passes only if every job it covers is completed with the conclusion
 The gate fails if the API cannot be read, if the jobs it received do not add
 up to the listing's `total_count`, or if a covered job is missing, unfinished,
 or anything but successful. It reads up to six times, five seconds apart, in
-case the listing is briefly behind the run. The log names each job that kept
-it from passing.
+case the listing is briefly behind the run. After each try that fails, the log
+says what was wrong and names each covered job that did not succeed. If
+`needs.*.result` already holds another value than `success`, the gate fails
+before it lists any jobs, and the log shows only those values, as the plain
+gate's does.
 [Pagination](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api)
 
 The gate ignores every job that `COVERED_JOBS` does not name. Several gates
@@ -103,7 +115,7 @@ missing, the gate would fail, and re-running all jobs should give a full list.
 ### Use the matrix gate in a called workflow
 
 Under `workflow_call`, the `github` context is the caller's, so the gate lists
-the jobs of the caller's whole run. Three things follow:
+the jobs of the caller's whole run. Four things follow:
 
 - **Names carry the caller's prefix.** In observed runs, a called job is
   listed as `<calling job> / <called job>`, for example `ci / build`. Write
@@ -112,12 +124,21 @@ the jobs of the caller's whole run. Three things follow:
   workflow runs on its own.
 - **The calling job must grant `actions: read`.** A called workflow can lower
   the permissions its caller passes but not raise them.
+- **A calling job has no entry of its own.** In observed runs, a job with
+  `uses` that ran was listed only through the jobs it called. If a matrix gate
+  in the entry workflow needs it, name the called workflow's gate on its line,
+  for example `1 docs / Docs gate`.
 - **A calling job can have a matrix of its own.** Then the entry workflow's
-  gate must be a matrix gate too. Its line for that job counts every job of
-  every call, for example `10 ci (*` for two calls of a workflow that runs
-  five jobs, and every one of them has to succeed.
+  gate must be a matrix gate too. Its line counts the called gates, for
+  example `2 ci (*) / CI gate` for two calls. In observed runs, the prefix
+  then holds the matrix values, as in `ci (a) / build`, or the evaluated
+  `name` if the calling job has one. If the called workflow's own gate is a
+  matrix gate, pass that prefix to it, for example
+  `job-prefix: "ci (${{ matrix.target }}) / "`.
 
-[Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context)
+[Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context),
+[Matrix with a reusable workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-a-matrix-strategy-with-a-reusable-workflow),
+[Context availability](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability)
 
 ```yaml
 # In the called workflow
@@ -370,8 +391,8 @@ secrets it uses with `secrets: inherit` or by name. Require only the entry
 workflow's `All gates` check from GitHub Actions for the gates it covers.
 A called workflow sees its caller's name in `github.workflow`; re-key any
 concurrency group in a called workflow that uses it, or the called workflows
-can cancel each other or the entry workflow's run. If a called workflow has a
-matrix job, see
+can cancel each other or the entry workflow's run. If a calling job or a called
+workflow's job has a matrix, see
 [Use the matrix gate in a called workflow](#use-the-matrix-gate-in-a-called-workflow).
 [Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow)
 
@@ -398,7 +419,9 @@ GitHub actually reports before relying on a called job's check name.
 and `if: ${{ always() }}`, and move the jobs it needs. Give every moved job a
 unique job ID, and when you rename one, update every `needs` entry and
 expression that refers to it. Keep each gate's existing `name` to keep today's
-required check names.
+required check names. If a moved gate is a matrix gate, check that each line
+of its `COVERED_JOBS` still matches only its own jobs, now that other jobs
+share the run.
 
 Moving a job into the entry workflow drops anything its old workflow set at
 the top level: `permissions`, `env`, `defaults`, and `concurrency`. For each
